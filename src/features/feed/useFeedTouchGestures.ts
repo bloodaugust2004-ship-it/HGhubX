@@ -4,12 +4,22 @@ import type { Toast } from "../../shared/model/store";
 import {
   clampGestureSeek, getGestureZone, getHoldPoint, moveSpeedHold, startSpeedHold,
   DOUBLE_TAP_MS, HOLD_DELAY_MS, HOLD_SPEED_STEPS, TAP_JUMP_SECS,
-  type GestureZone, type HoldRect, type HoldRotation, type MobileGestureCue, type SpeedHold,
+  type GestureZone, type HoldPoint, type HoldRect, type HoldRotation, type MobileGestureCue, type SpeedHold,
 } from "./mobileHold";
 import { resolveFullscreenEpisodeSwipe } from "./fullscreenEpisodeSwipe";
 import type { FeedPanel, PinchState } from "./useFeedViewport";
 import { triggerHaptic } from "../../shared/lib/haptics";
 import { tr } from "../../shared/i18n";
+
+const VOLUME_EDGE_PX = 24;
+const VOLUME_CUE_FADE_MS = 180;
+type VolumeDrag = {
+  video: HTMLVideoElement;
+  initialVolume: number;
+  initialMuted: boolean;
+  value: number;
+  y: number;
+};
 
 type Args = {
   videoRef: RefObject<VideoHandle | null>;
@@ -22,6 +32,8 @@ type Args = {
   rate: number;
   rotated: boolean;
   fs: boolean;
+  volumeSwipeEnabled: boolean;
+  setVolume: (v: number) => void;
   clean: boolean;
   setClean: (v: boolean) => void;
   idle: boolean;
@@ -48,7 +60,7 @@ type Args = {
 
 export function useFeedTouchGestures({
   videoRef, pinchRef, playbackClock, isDesktop, active, controlsLocked, showHoldGuide, rate,
-  rotated, fs, clean, setClean, idle, autoIdle, setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
+  rotated, fs, volumeSwipeEnabled, setVolume, clean, setClean, idle, autoIdle, setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
   episodesLength, go, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast,
 }: Args) {
   const [holdSpeed, setHoldSpeed] = useState(0);
@@ -64,9 +76,10 @@ export function useFeedTouchGestures({
   const [barPct, setBarPct] = useState<number | null>(null);
   const gesture = useRef<{
     x: number; y: number; startY: number; t: number; timer: number | null;
-    mode: "idle" | "hold" | "scrub" | "pan"; base: number; width: number; playing: boolean;
+    mode: "idle" | "hold" | "scrub" | "pan" | "volume"; base: number; width: number; playing: boolean;
     revealOnly: boolean;
     zone: GestureZone; hold: SpeedHold | null; rect: HoldRect; rotation: HoldRotation;
+    canDragVolume: boolean; volumeDrag: VolumeDrag | null;
   } | null>(null);
   const lastTapRef = useRef<{ timer: number; clean: boolean; idle: boolean; x: number; y: number; zone: GestureZone } | null>(null);
   const clearTap = () => {
@@ -92,6 +105,40 @@ export function useFeedTouchGestures({
   const stopHold = () => {
     setHoldSpeed(0);
     setCue(previous => previous?.kind === "fast" ? null : previous);
+  };
+
+  const dragVolume = (drag: VolumeDrag, point: HoldPoint) => {
+    // Use each movement from the last clamped value so reversing at 0% or 100% responds immediately.
+    const value = Math.max(0, Math.min(1, drag.value + (drag.y - point.y) / Math.max(1, point.height * 0.65)));
+    if (value !== drag.value) {
+      drag.video.volume = value;
+      drag.video.muted = value === 0;
+    }
+    drag.y = point.y;
+    drag.value = value;
+    setCue(previous => {
+      const percent = Math.round(value * 100);
+      return previous?.kind === "volume" && previous.percent === percent && !previous.fading
+        ? previous
+        : { kind: "volume", percent, fading: false };
+    });
+  };
+
+  const finishVolume = (drag: VolumeDrag, commit: boolean) => {
+    const initial = drag.initialMuted ? 0 : drag.initialVolume;
+    if (commit && drag.value !== initial) {
+      setVolume(drag.value);
+    } else if (drag.video === videoRef.current?.el()) {
+      drag.video.volume = drag.initialVolume;
+      drag.video.muted = drag.initialMuted;
+    }
+    window.clearTimeout(cueTimer.current);
+    if (!commit) {
+      setCue(previous => previous?.kind === "volume" ? null : previous);
+      return;
+    }
+    setCue({ kind: "volume", percent: Math.round(drag.value * 100), fading: true });
+    cueTimer.current = window.setTimeout(() => setCue(null), VOLUME_CUE_FADE_MS);
   };
 
   const jump = (zone: "left" | "right") => {
@@ -132,6 +179,12 @@ export function useFeedTouchGestures({
     const rect = el.getBoundingClientRect();
     const rotation: HoldRotation = rotated ? 90 : 0;
     const point = getHoldPoint(e.clientX, e.clientY, rect, rotation);
+    const zone = getGestureZone(point.x, point.width);
+    const canDragVolume = volumeSwipeEnabled && e.pointerType === "touch" && zone === "right";
+    // System gestures use the physical viewport, including when the player is CSS-rotated.
+    if (canDragVolume && pointersRef.current.size === 0
+      && (e.clientX < VOLUME_EDGE_PX || e.clientX > window.innerWidth - VOLUME_EDGE_PX
+        || e.clientY < VOLUME_EDGE_PX || e.clientY > window.innerHeight - VOLUME_EDGE_PX)) return;
     pointersRef.current.set(e.pointerId, { x: point.x, y: point.y });
     try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     if (pointersRef.current.size === 2) {
@@ -151,6 +204,7 @@ export function useFeedTouchGestures({
         if (gesture.current.playing && active) videoRef.current?.play();
       }
       if (gesture.current?.hold) stopHold();
+      if (gesture.current?.volumeDrag) finishVolume(gesture.current.volumeDrag, false);
       gesture.current = null;
       clearTap();
       setZoom((z) => ({ ...z, g: true }));
@@ -161,11 +215,11 @@ export function useFeedTouchGestures({
     if (revealOnly) wake();
     else arm();
     const width = point.width || 1;
-    const zone = getGestureZone(point.x, point.width);
     const g = {
       x: point.x, y: point.y, startY: point.y, t: Date.now(), base: videoRef.current?.el()?.currentTime ?? playbackClock.getSnapshot(), width,
-      mode: "idle" as "idle" | "hold" | "scrub" | "pan",
+      mode: "idle" as const,
       zone, hold: null as SpeedHold | null, rect, rotation,
+      canDragVolume, volumeDrag: null,
       playing: videoRef.current?.el()?.paused === false,
       revealOnly,
       timer: window.setTimeout(() => {
@@ -215,6 +269,10 @@ export function useFeedTouchGestures({
       }
       return;
     }
+    if (g.volumeDrag) {
+      dragVolume(g.volumeDrag, point);
+      return;
+    }
 
     if (g.mode === "idle") {
       if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
@@ -226,8 +284,23 @@ export function useFeedTouchGestures({
       } else {
         if (Math.abs(dy) > 14) {
           if (g.timer) window.clearTimeout(g.timer);
-          g.mode = "pan";
+          g.timer = null;
           clearTap();
+          if (g.canDragVolume) {
+            if (Math.abs(dy) < Math.abs(dx) * 1.25) return;
+            const handle = videoRef.current;
+            const video = handle?.el();
+            if (!video || !handle?.isActive()) return;
+            g.mode = "volume";
+            g.volumeDrag = {
+              video, initialVolume: video.volume, initialMuted: video.muted,
+              value: video.muted ? 0 : video.volume, y: g.y,
+            };
+            window.clearTimeout(cueTimer.current);
+            dragVolume(g.volumeDrag, point);
+            return;
+          }
+          g.mode = "pan";
         }
         return;
       }
@@ -262,6 +335,11 @@ export function useFeedTouchGestures({
     }
     window.clearTimeout(g.timer ?? undefined);
     if (cancelled) clearTap();
+    if (g.volumeDrag) {
+      finishVolume(g.volumeDrag, !cancelled && active && !controlsLocked && !document.hidden
+        && g.volumeDrag.video === videoRef.current?.el());
+      return;
+    }
     if (g.mode === "hold") {
       if (!cancelled && e && g.hold && active && !controlsLocked && !document.hidden && videoRef.current?.isActive()) {
         const point = getHoldPoint(e.clientX, e.clientY, g.rect, g.rotation);
@@ -319,7 +397,7 @@ export function useFeedTouchGestures({
         if (!fs || swipeEp) { go(dir); return; }
       }
     }
-    if (!cancelled && g.mode === "idle" && Date.now() - g.t < HOLD_DELAY_MS) {
+    if (!cancelled && g.mode === "idle" && g.timer !== null && Date.now() - g.t < HOLD_DELAY_MS) {
       const first = lastTapRef.current;
       clearTap();
       if (first && first.zone === g.zone && Math.hypot(first.x - g.x, first.y - g.y) <= 48) {
@@ -365,7 +443,7 @@ export function useFeedTouchGestures({
     };
     // Cancel in-flight touches when their player or geometry becomes stale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, controlsLocked, showHoldGuide, playKey, playUrl, rotated, fs]);
+  }, [active, controlsLocked, showHoldGuide, playKey, playUrl, rotated, fs, volumeSwipeEnabled]);
 
   useEffect(() => { setLocked(null); }, [playKey, active]);
 

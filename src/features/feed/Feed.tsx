@@ -347,6 +347,9 @@ export default function Feed({
     scrub, barRef, barPct, onDown, onMove, onUp, onBarDown, onBarMove, onBarUp,
   } = useFeedTouchGestures({
     videoRef, pinchRef, playbackClock, isDesktop, active, controlsLocked, showHoldGuide, rate,
+    volumeSwipeEnabled: store.platform === "android" && kind === "video" && fs && (vpLandscape || rotated)
+      && orientTransition === "idle" && !panel && !tagMenu && !searching,
+    setVolume,
     rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
     episodesLength: episodes.length, go,
     duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,

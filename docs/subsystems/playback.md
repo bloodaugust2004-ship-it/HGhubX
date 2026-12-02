@@ -141,6 +141,10 @@
   CSS 旋转舞台（`.fs-landscape`）上的分区和滑动判定统一经 `getHoldPoint` 换算到播放器坐标
   （rotate(90deg)：播放器 x=屏幕 dy、y=屏幕 -dx），真实横屏直接使用播放器坐标；转屏取消未完成的手势。
   首次播放时显示一次「播放手势」引导。
+- Android 手机版在首页和普通视频页横屏全屏时，单指从画面右侧约 30% 的内区起手，纵向拖动调节播放器音量，
+  上滑增加、下滑减小。音量跟手变化，松手保存，取消时恢复起手音量。已静音时下滑保持静音，主动上滑从零提高音量。
+  手势一旦进入调音量，即使反向或滑出右侧也不切集。其余画面继续上下切集，横拖进度、双击和已经触发的长按倍速沿用原规则。
+  屏幕边缘及播放控件保留原有操作，音量百分比在松手后淡出。系统音量键调节设备媒体音量。
 - 移动端/平板横屏全屏仅在播放页活跃期间由竖屏真实旋转至横屏时自动触发（横屏旋回竖屏自动退出；过滤输入法导致的纯高度收缩）；横屏冷启动、从其他页面切回首页或点开视频时仅同步视口方向基线而不默认进全屏，退出全屏时也仅在进入时曾主动旋转竖屏的情况下才恢复竖屏方向（`useFeedViewport.ts` / `useFsOrientation.ts` / `mobileOrientation.ts`）。`useFeedViewport` 联合监听 `resize`、`orientationchange`、`visualViewport.resize` 与 `matchMedia("(orientation: landscape)")`，在旋转／形态切换期短暂暂停列表 `scroll-snap` 与面板位置过渡（`data-orient-transition`）并以 `useLayoutEffect` 在绘制前结合 `ResizeObserver` 立即按 `idxRef.current * clientHeight`（全屏为 `0`）重锚 `scrollTop`，绝不在旋转回调中用 `scrollTop / clientHeight` 反算 `index`，防止非首条视频自动或手动切横屏时跳到其他视频或产生布局撕裂（#337）。iOS 端在自动识别到 iPhone Duo 后（[`iosDuo.ts`](../../src/shared/lib/iosDuo.ts) / [`DuoSeatedDeck.tsx`](../../src/features/feed/DuoSeatedDeck.tsx)），外屏展开至 7.58" 内屏或内屏横竖转屏不强制锁全屏、合回外屏自动收起停靠面板且复用同一 `<video>` 不断流；内屏全开打开「详情／选集／评论」右侧停靠约 1/3、书本半折（`horizontal-viewport-segments: 2`）扩宽至 1/2 对齐中折痕；坐姿半折（`vertical-viewport-segments: 2`）切为上半屏纯视频＋下半屏深色播控与面板台。
 - Duo 内屏的右侧面板保持固定内容宽度，开合与视频区域同步；收起时内容随面板退场，但立即停止接收点按和返回操作。旋转或开启系统「减少动态效果」时不播放侧栏过渡。「更多」中的「播放设置」仍是独立弹层，避开系统安全区与侧栏，书本半折时留在折痕右侧；窄栏中的「画面尺寸」可换行，设置列表可滚动。
 - Duo 原生折痕区域优先于 WebKit 信号。横向折痕启用上屏视频和下屏播控，竖向折痕保留左右布局；画面和控件使用折痕的实际边界。iOS 开启「播放诊断日志」后，前台播放心跳额外记录视频帧提交、解码（若系统提供）与掉帧计数；布局日志记录 Duo 姿态。帧回调只能证明视频帧已提交给合成器，最终画面以真机录屏为准。

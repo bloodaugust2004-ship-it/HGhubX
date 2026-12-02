@@ -410,7 +410,7 @@ input[type="range"].hg-range::-webkit-slider-thumb { -webkit-appearance: none; w
   .ios-mobile-nav[data-home-nav-idle],
   .player-root[data-orient-transition],
   .player-root[data-orient-transition] [data-playback-surface],
-  .player-root .mobile-idle-chrome, .player-root .mobile-clean-lock, .player-root .mobile-fs-controls,
+  .player-root .mobile-idle-chrome, .player-root .mobile-clean-lock, .player-root .mobile-fs-controls, .player-root .mobile-volume-cue,
   .player-root .desktop-controls, .player-root .desktop-social,
   .player-root .desktop-video-meta, .player-root .desktop-context-header { animation: none !important; transition: none !important; }
 }
@@ -630,6 +630,8 @@ html.theme-light .article-body blockquote { background: rgba(43, 40, 36, .045); 
 .mobile-gesture-cue svg { flex:none; }
 .mobile-gesture-cue[data-side="left"] { left:6%; }
 .mobile-gesture-cue[data-side="right"] { right:6%; }
+.mobile-volume-cue { transition:opacity .18s ease-out; }
+.mobile-volume-cue[data-fading="true"] { opacity:0; }
 
 /* Keep the speed HUD in the visually upper part of the stage, clear of title and tools. */
 .mobile-speed-hud {

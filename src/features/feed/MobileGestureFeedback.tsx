@@ -1,5 +1,5 @@
 import { tr } from "../../shared/i18n";
-import { IChevronUp, IChevR, ILockF } from "../../shared/ui/icons";
+import { IChevronUp, IChevR, ILockF, IVol, IVolMute } from "../../shared/ui/icons";
 import { Button } from "../../shared/ui/ios/controls";
 import { HOLD_SPEED_STEPS, type MobileGestureCue } from "./mobileHold";
 
@@ -15,6 +15,10 @@ export default function MobileGestureFeedback({ cue, lockedRate, onUnlock }: {
     {cue?.kind === "jump" && <div className="mobile-gesture-cue" data-side={cue.zone} role="status">
       <IChevR size={16} className={cue.zone === "left" ? "rotate-180" : ""} />
       <span>{jumpLabel}</span>
+    </div>}
+    {cue?.kind === "volume" && <div className="mobile-gesture-cue mobile-volume-cue" data-side="right" data-fading={cue.fading} aria-hidden="true">
+      {cue.percent === 0 ? <IVolMute size={16} /> : <IVol size={16} />}
+      <span>{cue.percent}%</span>
     </div>}
     {(cue?.kind === "fast" || lockedRate > 0) && <div className="mobile-speed-hud">
       {cue?.kind === "fast" ? (

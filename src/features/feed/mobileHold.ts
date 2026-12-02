@@ -13,6 +13,7 @@ export const SIDE_ZONE_FRACTION = 0.30;
 export type GestureZone = "left" | "center" | "right";
 export type MobileGestureCue =
   | { kind: "jump"; zone: "left" | "right"; seconds: number }
+  | { kind: "volume"; percent: number; fading: boolean }
   | { kind: "fast"; rate: number; armed: boolean };
 export type SpeedHold = {
   step: number;
