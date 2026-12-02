@@ -55,7 +55,7 @@ type Props = {
   setRate: Dispatch<SetStateAction<number>>;
   effRate: number;
   gestureCue: MobileGestureCue | null;
-  wheelDisplay: WheelDisplay | null;
+  wheelDisplay?: WheelDisplay | null;
   lockedRate: number;
   onUnlockSpeed: () => void;
   muted: boolean;
