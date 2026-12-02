@@ -157,11 +157,6 @@ export default function Feed({
   const openPreferences = () => { closePanels(); store.push({ kind: "settings", section: "内容偏好" }); };
   const openTagMenu = (selected: string[] = []) => { setTagSelection(selected); setPanel(null); setTagMenu(true); };
   const openTag = (tag: string) => { closePanels(); store.push({ kind: "tag", tag, name: tag }); };
-  const lockControls = () => {
-    setPanel(null);
-    setControlsLocked(true);
-    toast(tr("已锁定屏幕"), "info", "playback-hint");
-  };
   const togglePlayback = useCallback(() => {
     if (capabilities.playback.hls || capabilities.playback.mp4) videoRef.current?.toggle();
   }, [capabilities.playback.hls, capabilities.playback.mp4]);
@@ -343,19 +338,6 @@ export default function Feed({
   useLayoutEffect(() => (rotated ? registerRotatedToastHost(playerRootRef.current) : undefined), [rotated, allowed, blocked, effectiveVideoIds.length]);
 
   const {
-    zoom, setZoom, holdSpeed, lockedRate, cue, unlockSpeed,
-    scrub, barRef, barPct, onDown, onMove, onUp, onBarDown, onBarMove, onBarUp,
-  } = useFeedTouchGestures({
-    videoRef, pinchRef, playbackClock, isDesktop, active, controlsLocked, showHoldGuide, rate,
-    rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
-    episodesLength: episodes.length, go,
-    duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
-  });
-  const pauseEpisodeHintVisible = !isDesktop && fs && active && kind === "video" && paused && !err && !scrub && barPct === null && !controlsLocked && episodes.length > 1;
-  useStickyToast(pauseEpisodeHintVisible, tr("第 {0}集{1}", curEp, ` / ${episodes.length}`), "playback-hint", "info");
-  useEffect(() => { setBarScrubbing(barPct !== null || scrub !== null || holdSpeed > 0 || showHoldGuide); }, [barPct, scrub, holdSpeed, showHoldGuide]);
-
-  const {
     liked, collected, likePending, collectPending, followPending, heartBurst,
     likeCount, collectCount, onLike, onFav, onFollow, togglePip,
   } = useFeedActions({
@@ -363,6 +345,26 @@ export default function Feed({
     curId, curEp, kind, meta, detail, posts, user, follows: store.follows,
     isLiked, isFav, setLiked, setCollected, setFollowing, toggleFollowLocal, actionPending, toast,
   });
+
+  const {
+    zoom, setZoom, holdSpeed, lockedRate, cue, unlockSpeed, wheelDisplay, lockControls,
+    scrub, barRef, barPct, onDown, onMove, onUp, onBarDown, onBarMove, onBarUp,
+  } = useFeedTouchGestures({
+    videoRef, pinchRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, rate,
+    rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
+    episodesLength: episodes.length, go,
+    duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
+    wheelOptions: store.platform === "android" && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
+      slots: store.playbackWheel, setVolume, setRate, episode: curEp, episodes, pickEpisode: ep => pickEp(ep), shortcuts: {
+        playPause: togglePlayback, mute: () => setMuted(value => !value), favorite: onFav, pip: togglePip,
+        clean: () => { setClean(!clean); if (fs) setIdle(!idle); }, fullscreen: () => fs ? exitFs() : enterFs(landscapeVideo),
+        episodePicker: () => { if (kind === "video" && capabilities.detail.episodes) setPanel("episodes"); }, settings: () => setPanel("more"),
+      },
+    } : undefined,
+  });
+  const pauseEpisodeHintVisible = !isDesktop && fs && active && kind === "video" && paused && !err && !scrub && !wheelDisplay && barPct === null && !controlsLocked && episodes.length > 1;
+  useStickyToast(pauseEpisodeHintVisible, tr("第 {0}集{1}", curEp, ` / ${episodes.length}`), "playback-hint", "info");
+  useEffect(() => { setBarScrubbing(barPct !== null || scrub !== null || holdSpeed > 0 || !!wheelDisplay || showHoldGuide); }, [barPct, scrub, holdSpeed, wheelDisplay, showHoldGuide]);
 
   const effRate = holdSpeed || lockedRate || rate;
   /* The pinch-zoom reset capsule fades in place without unmounting (issue #19). */
@@ -723,7 +725,7 @@ export default function Feed({
           videoRef={videoRef} barRef={barRef} playbackClock={playbackClock}
           isDesktop={isDesktop} active={active} fs={fs} idle={chromeIdle} rotated={rotated} vpLandscape={vpLandscape}
           theater={theater} setTheater={setTheater} fullscreen={fullscreen} controlsLocked={controlsLocked}
-          paused={paused} duration={duration} rate={rate} setRate={setRate} effRate={effRate} gestureCue={cue} lockedRate={lockedRate} onUnlockSpeed={unlockSpeed}
+          paused={paused} duration={duration} rate={rate} setRate={setRate} effRate={effRate} gestureCue={cue} wheelDisplay={wheelDisplay} lockedRate={lockedRate} onUnlockSpeed={unlockSpeed}
           muted={muted} setMuted={setMuted} volume={volume} setVolume={setVolume} swipeEp={swipeEp} setSwipeEp={setSwipeEp}
           preferHevc={preferHevc} setPreferHevc={setPreferHevc} portraitFit={portraitFit} setPortraitFit={setPortraitFit}
           playKey={playKey} curId={curId} curEp={curEp}
@@ -748,7 +750,7 @@ export default function Feed({
           onOpenPost={(p) => store.push({ kind: "post", id: p.id })} />
       )}
       <TagBlockMenu open={active && tagMenu} tags={meta.tags} initialSelected={tagSelection} onClose={() => setTagMenu(false)} onSettings={openPreferences} />
-      {!isDesktop && <MobileHoldGuide open={showHoldGuide} onClose={holdGuide.dismiss} bottomInset={bottomInset} />}
+      {!isDesktop && <MobileHoldGuide open={showHoldGuide} onClose={holdGuide.dismiss} bottomInset={bottomInset} wheel={store.platform === "android"} />}
       {controlsLocked && <PlaybackLock active={active} rotated={rotated} immersive={!isDesktop && fs && !rotated} hideUnlockUntilTapped={!isDesktop}
         onBlocked={() => toast(tr("轻触即可解锁"), "info", "playback-hint")}
         onUnlock={() => {

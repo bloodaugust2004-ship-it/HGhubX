@@ -24,6 +24,7 @@ import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
+import PlaybackWheelSettings from "./PlaybackWheelSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { IBack, IBoltF, IBroom, IChevR, ICompress, IClose, IFileText, IFilm, IFilter, IGlobe, IHeart, IInfo, ILink, ILockF, IMoon, IRefresh, IScan, IShare, ISpark, ISun, IVol, IVolMute, Logo } from "../../shared/ui/icons";
 import { LOCALE_OPTIONS, N_, setLocale, tr, useLocale, type Locale } from "../../shared/i18n";
@@ -298,6 +299,7 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
               <Toggle desktop on={oledGuard} onChange={setOledGuard} label={tr("OLED 防烧屏")} />
             </div>
             <IdleControlsSetting />
+            {platform === "android" && <PlaybackWheelSettings />}
           </>)}
 
           {section("content", <IFilter size={16} />, contentSummary, <ContentPreferencesSettings />)}

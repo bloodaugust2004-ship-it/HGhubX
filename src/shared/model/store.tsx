@@ -6,6 +6,7 @@ import { isStrictSecurity, setStrictSecurity as setHtmlStrictSecurity } from "..
 import type { User } from "../api/types";
 import { readStorage, STORAGE_KEYS } from "../storage/storage";
 import { pickGuestData, useAccountData, type GuestData } from "./accountData";
+import { DEFAULT_WHEEL_SLOTS, normalizePlaybackWheel, type WheelSlot } from "./playbackWheel";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -127,6 +128,7 @@ type Persist = GuestData & {
   skipOutroSecs: number;
   /** Mobile long-press left-half slow motion (0.5x); default false = whole-screen fast hold. */
   holdSlowEnabled: boolean;
+  playbackWheel: WheelSlot[];
   /** OLED burn-in protection: pixel shift on static UI and dimming when paused/idle. */
   oledGuard: boolean;
 };
@@ -137,7 +139,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, oledGuard: false,
 };
 
 function clampSkipSecs(raw: unknown): number {
@@ -209,9 +211,10 @@ function loadPersist(): Persist {
     const skipIntroSecs = clampSkipSecs(p.skipIntroSecs);
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
     const holdSlowEnabled = p.holdSlowEnabled === true;
+    const playbackWheel = normalizePlaybackWheel(p.playbackWheel);
     const oledGuard = p.oledGuard === true;
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
-    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, oledGuard, history: normalizeHistory(p.history) };
+    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, oledGuard, history: normalizeHistory(p.history) };
   } catch {
     return DEFAULTS;
   }
@@ -301,6 +304,7 @@ type Store = {
   skipIntroSecs: number; setSkipIntroSecs: (secs: number) => void;
   skipOutroSecs: number; setSkipOutroSecs: (secs: number) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
+  playbackWheel: WheelSlot[]; setPlaybackWheel: (slots: WheelSlot[]) => void;
   oledGuard: boolean; setOledGuard: (on: boolean) => void;
   /** Test-only override for the super-resolution canvas size. */
   srTestScale: SuperResolutionTestScale; setSrTestScale: (scale: SuperResolutionTestScale) => void;
@@ -906,6 +910,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setHoldSlowEnabled = useCallback((on: boolean) => {
     setP((s) => ({ ...s, holdSlowEnabled: on }));
   }, []);
+  const setPlaybackWheel = useCallback((slots: WheelSlot[]) => {
+    const playbackWheel = normalizePlaybackWheel(slots);
+    setP((s) => ({ ...s, playbackWheel }));
+  }, []);
   const setOledGuard = useCallback((on: boolean) => {
     setP((s) => ({ ...s, oledGuard: on }));
   }, []);
@@ -942,6 +950,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     skipIntroSecs: p.skipIntroSecs, setSkipIntroSecs,
     skipOutroSecs: p.skipOutroSecs, setSkipOutroSecs,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
+    playbackWheel: p.playbackWheel, setPlaybackWheel,
     oledGuard: p.oledGuard, setOledGuard,
     srTestScale, setSrTestScale,
     srTestDetailGain, setSrTestDetailGain,
@@ -954,7 +963,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     get toasts() { return toastList; }, toast, lineEpoch,
     sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState,
   }), [theme, themePreference, setTheme, tab, setTab, stack, push, openRootPage, pop, user, loginOpen, logout,
-    p, account, setIdleControlsTransparency,
+    p, account, setIdleControlsTransparency, setPlaybackWheel,
     setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setBalanceVolume, setFsIdleSecs, setStartupTab, setAmbientGlow, setEnhanceMode, setEnhanceStrength, setSkipIntroSecs, setSkipOutroSecs, setHoldSlowEnabled, setOledGuard, srTestScale, srTestDetailGain, srTestPortraitContrast, srTestDeblock, srTestGrain, srTestFaceMask, setVolume, addSearch, removeSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
     toast, lineEpoch, sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState, theater, setTheater, fs, setFs, clean, setClean, locked, setLocked]);
 

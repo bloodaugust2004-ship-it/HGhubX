@@ -15,6 +15,8 @@ import { PanelSwipeArea } from "./PanelSwipeArea";
 import { DuoSeatedDeck } from "./DuoSeatedDeck";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
+import PlaybackWheelOverlay from "./PlaybackWheelOverlay";
+import type { WheelDisplay } from "./usePlaybackWheelGesture";
 import {
   IBack, IBoltF, IClose, ICompress, IList, IPauseF, IPlayF, ISearch,
 } from "../../shared/ui/icons";
@@ -53,6 +55,7 @@ type Props = {
   setRate: Dispatch<SetStateAction<number>>;
   effRate: number;
   gestureCue: MobileGestureCue | null;
+  wheelDisplay: WheelDisplay | null;
   lockedRate: number;
   onUnlockSpeed: () => void;
   muted: boolean;
@@ -103,7 +106,7 @@ type Props = {
 export function FeedPlayerShellChrome({
   videoRef, barRef, playbackClock,
   isDesktop, active, fs, idle, rotated, vpLandscape, theater, setTheater, fullscreen, controlsLocked,
-  paused, duration, rate, setRate, effRate, gestureCue, lockedRate, onUnlockSpeed,
+  paused, duration, rate, setRate, effRate, gestureCue, wheelDisplay, lockedRate, onUnlockSpeed,
   muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, portraitFit, setPortraitFit,
   playKey, curId, curEp, kind, meta, likeCount, collectCount, episodes, related,
   follows, followPending, post, articleHtml, panel, setPanel,
@@ -196,8 +199,9 @@ export function FeedPlayerShellChrome({
         />
       )}
 
-      {!isDesktop && active && !controlsLocked &&
+      {!isDesktop && active && !controlsLocked && !wheelDisplay &&
         <MobileGestureFeedback cue={gestureCue} lockedRate={lockedRate} onUnlock={onUnlockSpeed} />}
+      {active && !controlsLocked && wheelDisplay && <PlaybackWheelOverlay {...wheelDisplay} />}
 
       {/* 移动端全屏顶部/底部柔光渐变底衬（无 backdrop-filter，保证亮画面控件清晰且不闪烁） */}
       {!isDesktop && fs && !idle && (

@@ -1,0 +1,154 @@
+.playback-wheel-overlay {
+  --wheel-safe-top: var(--sat, 0px);
+  --wheel-safe-right: var(--sar, 0px);
+  --wheel-safe-bottom: var(--sab, 0px);
+  --wheel-safe-left: var(--sal, 0px);
+  --wheel-size: min(272px, calc(100vmin - 62px));
+  --wheel-half: calc(var(--wheel-size) / 2);
+  position: absolute;
+  inset: 0;
+  z-index: 47;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--p-on);
+}
+
+/* Keep the same visual axes as the gesture origin during CSS-rotated fullscreen. */
+.fs-landscape .playback-wheel-overlay {
+  --wheel-safe-top: var(--sar, 0px);
+  --wheel-safe-right: var(--sab, 0px);
+  --wheel-safe-bottom: var(--sal, 0px);
+  --wheel-safe-left: var(--sat, 0px);
+}
+
+.playback-wheel-overlay * {
+  pointer-events: none;
+}
+
+.playback-wheel-dial {
+  position: absolute;
+  top: clamp(calc(var(--wheel-half) + var(--wheel-safe-top) + 8px), var(--wheel-y), calc(100% - var(--wheel-half) - var(--wheel-safe-bottom) - 8px));
+  left: clamp(calc(var(--wheel-half) + var(--wheel-safe-left) + 8px), var(--wheel-x), calc(100% - var(--wheel-half) - var(--wheel-safe-right) - 8px));
+  width: var(--wheel-size);
+  height: var(--wheel-size);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  /* Translucent glass and an inset rim stay readable without WebView backdrop compositing. */
+  background: var(--glass-shine), var(--glass-bg);
+  box-shadow: inset 0 0 0 1px var(--glass-edge), 0 14px 32px rgb(0 0 0 / .27);
+}
+
+.playback-wheel-sectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.playback-wheel-sector {
+  fill: var(--glass-bg-strong);
+  stroke: var(--glass-edge);
+  stroke-width: .8;
+  stroke-linejoin: round;
+}
+
+.playback-wheel-sector[data-adjustment="true"] {
+  fill: var(--p-pc);
+  fill: color-mix(in srgb, var(--p-pc) 75%, transparent);
+}
+
+.playback-wheel-sector[data-selected="true"] {
+  fill: var(--p-primary);
+  stroke: var(--p-primary);
+}
+
+.playback-wheel-slot,
+.playback-wheel-center {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.15;
+}
+
+.playback-wheel-slot[data-selected="true"] {
+  color: var(--p-on-primary);
+}
+
+.playback-wheel-slot-label {
+  max-width: min(74px, calc(var(--wheel-size) * .28));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playback-wheel-center {
+  top: 50%;
+  left: 50%;
+  width: 32%;
+  height: 32%;
+  padding: 5px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 50%;
+  background: var(--glass-shine), var(--glass-bg-strong);
+  overflow-wrap: anywhere;
+}
+
+.playback-wheel-glyph {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  line-height: 1;
+}
+
+.playback-wheel-glyph--reverse {
+  transform: scaleX(-1);
+}
+
+.playback-wheel-step {
+  position: absolute;
+  right: -6px;
+  top: -3px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.playback-wheel-adjustment {
+  --wheel-adjustment-half: min(136px, calc(50% - 20px));
+  position: absolute;
+  top: clamp(calc(40px + var(--wheel-safe-top)), var(--wheel-y), calc(100% - 40px - var(--wheel-safe-bottom)));
+  left: clamp(calc(var(--wheel-adjustment-half) + var(--wheel-safe-left) + 8px), var(--wheel-x), calc(100% - var(--wheel-adjustment-half) - var(--wheel-safe-right) - 8px));
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: calc(100% - var(--wheel-safe-left) - var(--wheel-safe-right) - 24px);
+  min-height: 38px;
+  padding: 7px 13px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--control-radius);
+  background: var(--glass-shine), var(--glass-bg-strong);
+  box-shadow: var(--control-shadow);
+  font-size: 14px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.playback-wheel-adjustment strong {
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.playback-wheel-hint {
+  color: var(--p-mut);
+  font-size: 12px;
+}
