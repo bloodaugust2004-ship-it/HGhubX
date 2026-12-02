@@ -6,7 +6,7 @@ import { isStrictSecurity, setStrictSecurity as setHtmlStrictSecurity } from "..
 import type { User } from "../api/types";
 import { readStorage, STORAGE_KEYS } from "../storage/storage";
 import { pickGuestData, useAccountData, type GuestData } from "./accountData";
-import { DEFAULT_WHEEL_SLOTS, normalizePlaybackWheel, type WheelSlot } from "./playbackWheel";
+import { DEFAULT_WHEEL_SLOTS, normalizePlaybackWheel, PLAYBACK_BUTTONS, type PlaybackButton, type WheelSlot } from "./playbackWheel";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -129,6 +129,8 @@ type Persist = GuestData & {
   /** Mobile long-press left-half slow motion (0.5x); default false = whole-screen fast hold. */
   holdSlowEnabled: boolean;
   playbackWheel: WheelSlot[];
+  /** Android mobile Feed controls hidden from the on-screen chrome. */
+  hiddenPlaybackButtons: PlaybackButton[];
   /** OLED burn-in protection: pixel shift on static UI and dimming when paused/idle. */
   oledGuard: boolean;
 };
@@ -139,8 +141,14 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, hiddenPlaybackButtons: [], oledGuard: false,
 };
+
+const playbackButtonIds = new Set<string>(PLAYBACK_BUTTONS.map(({ id }) => id));
+function normalizeHiddenPlaybackButtons(raw: unknown): PlaybackButton[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((value): value is PlaybackButton => typeof value === "string" && playbackButtonIds.has(value)))];
+}
 
 function clampSkipSecs(raw: unknown): number {
   const n = Number(raw);
@@ -212,9 +220,10 @@ function loadPersist(): Persist {
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const playbackWheel = normalizePlaybackWheel(p.playbackWheel);
+    const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
     const oledGuard = p.oledGuard === true;
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
-    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, oledGuard, history: normalizeHistory(p.history) };
+    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
   } catch {
     return DEFAULTS;
   }
@@ -305,6 +314,7 @@ type Store = {
   skipOutroSecs: number; setSkipOutroSecs: (secs: number) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   playbackWheel: WheelSlot[]; setPlaybackWheel: (slots: WheelSlot[]) => void;
+  hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
   oledGuard: boolean; setOledGuard: (on: boolean) => void;
   /** Test-only override for the super-resolution canvas size. */
   srTestScale: SuperResolutionTestScale; setSrTestScale: (scale: SuperResolutionTestScale) => void;
@@ -914,6 +924,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const playbackWheel = normalizePlaybackWheel(slots);
     setP((s) => ({ ...s, playbackWheel }));
   }, []);
+  const setHiddenPlaybackButtons = useCallback((buttons: PlaybackButton[]) => {
+    const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(buttons);
+    setP((s) => ({ ...s, hiddenPlaybackButtons }));
+  }, []);
   const setOledGuard = useCallback((on: boolean) => {
     setP((s) => ({ ...s, oledGuard: on }));
   }, []);
@@ -951,6 +965,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     skipOutroSecs: p.skipOutroSecs, setSkipOutroSecs,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     playbackWheel: p.playbackWheel, setPlaybackWheel,
+    hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
     oledGuard: p.oledGuard, setOledGuard,
     srTestScale, setSrTestScale,
     srTestDetailGain, setSrTestDetailGain,
@@ -964,7 +979,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState,
   }), [theme, themePreference, setTheme, tab, setTab, stack, push, openRootPage, pop, user, loginOpen, logout,
     p, account, setIdleControlsTransparency, setPlaybackWheel,
-    setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setBalanceVolume, setFsIdleSecs, setStartupTab, setAmbientGlow, setEnhanceMode, setEnhanceStrength, setSkipIntroSecs, setSkipOutroSecs, setHoldSlowEnabled, setOledGuard, srTestScale, srTestDetailGain, srTestPortraitContrast, srTestDeblock, srTestGrain, srTestFaceMask, setVolume, addSearch, removeSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
+    setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setBalanceVolume, setFsIdleSecs, setStartupTab, setAmbientGlow, setEnhanceMode, setEnhanceStrength, setSkipIntroSecs, setSkipOutroSecs, setHoldSlowEnabled, setPlaybackWheel, setHiddenPlaybackButtons, setOledGuard, srTestScale, srTestDetailGain, srTestPortraitContrast, srTestDeblock, srTestGrain, srTestFaceMask, setVolume, addSearch, removeSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
     toast, lineEpoch, sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState, theater, setTheater, fs, setFs, clean, setClean, locked, setLocked]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

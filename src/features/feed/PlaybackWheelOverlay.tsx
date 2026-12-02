@@ -2,8 +2,8 @@ import type { CSSProperties } from "react";
 import { tr } from "../../shared/i18n";
 import { WHEEL_ACTIONS, type WheelAction, type WheelSector } from "../../shared/model/playbackWheel";
 import {
-  IBack, IBoltF, IChevR, IClock, IClose, IExpand, IEyeOff, IHeart, IList,
-  ILockF, INext, IPip, IPlayF, IRefresh, ISettings, IVol, IVolMute,
+  IBack, IBoltF, IChevR, IClock, IClose, IComment, IExpand, IEyeOff, IHeart, IList,
+  ILockF, INext, IPip, IPlayF, IRefresh, ISettings, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import "../../styles/playback-wheel.css";
 
@@ -26,15 +26,16 @@ const ACTION_ICONS = {
   rateDown: IBoltF,
   rateUp: IBoltF,
   holdRate: IBoltF,
-  lockRate: ILockF,
-  unlockRate: ILockF,
   episodePrev: INext,
   episodeNext: INext,
   episodePicker: IList,
+  swipeEpisode: IVertSwap,
   playPause: IPlayF,
   mute: IVolMute,
-  lockControls: ILockF,
+  like: IHeart,
   favorite: IHeart,
+  comments: IComment,
+  lockControls: ILockF,
   fullscreen: IExpand,
   clean: IEyeOff,
   pip: IPip,

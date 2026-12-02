@@ -114,7 +114,10 @@ export function FeedPlayerShellChrome({
   pickEp, desktopNext, onNext, togglePip, lockControls, toggleFull, exitFs,
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast,
 }: Omit<Props, "clean">) {
-  const { capabilities, lineEpoch, platform } = useStore();
+  const { capabilities, lineEpoch, platform, hiddenPlaybackButtons } = useStore();
+  const customizableChrome = platform === "android" && !isDesktop;
+  const isHidden = (button: string) => customizableChrome
+    && hiddenPlaybackButtons.includes(button as typeof hiddenPlaybackButtons[number]);
   const duo = useIosDuoLayout(!isDesktop && platform === "ios");
   const duoSideDockCapable = !isDesktop && !fs && (duo.splitMode === "side-third" || duo.splitMode === "side-half");
   const openDockPanel = duoSideDockCapable && active && panel !== "more" ? panel : null;
@@ -213,10 +216,10 @@ export function FeedPlayerShellChrome({
               paddingLeft: fsSafeLeft,
               paddingRight: rotated ? "calc(var(--sab, 0px) + 72px)" : "calc(var(--sar, 0px) + 72px)",
             }}>
-            <Button onClick={exitFs} aria-label={tr("返回")}
+            {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("返回")}
               className="mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
               <IBack size={19} />
-            </Button>
+            </Button>}
             <span className="mobile-fs-title">{meta.title}</span>
             {kind === "video" && episodes.length > 0 && (
               <span className="mobile-fs-ep-pill">{tr("第 {0}/{1} 集", curEp, episodes.length)}</span>
@@ -281,19 +284,19 @@ export function FeedPlayerShellChrome({
               paddingLeft: fsSafeLeft,
               paddingRight: fsSafeRight,
             }}>
-            <Button onClick={() => videoRef.current?.toggle()} aria-label={paused ? tr("播放") : tr("暂停")}
+            {!isHidden("playPause") && <Button onClick={() => videoRef.current?.toggle()} aria-label={paused ? tr("播放") : tr("暂停")}
               className="mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
               {paused ? <IPlayF size={18} /> : <IPauseF size={17} />}
-            </Button>
+            </Button>}
             <PlaybackTime clock={playbackClock} duration={duration} padMinutes className="mobile-fs-time shrink-0 text-[12px] font-semibold hg-ink-2 tabular-nums" />
             <div className="ml-auto flex items-center gap-2 shrink-0">
-              {kind === "video" && capabilities.detail.episodes && episodes.length > 1 && (
+              {kind === "video" && capabilities.detail.episodes && episodes.length > 1 && !isHidden("episodePicker") && (
                 <Button onClick={() => setPanel("episodes")} aria-label={tr("选集")}
                   className="mobile-fs-pill hg-chip shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[12.5px] font-semibold hg-ink-2 pressable">
                   <IList size={15} /><span>{tr("选集")}</span>
                 </Button>
               )}
-              <Button
+              {!isHidden("rate") && <Button
                 aria-label={tr("切换倍速，当前 {0} 倍", effRate)}
                 onClick={() => {
                   onUnlockSpeed();
@@ -303,11 +306,11 @@ export function FeedPlayerShellChrome({
                 }}
                 className={`mobile-fs-pill shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
                 <IBoltF size={12} />{effRate}x
-              </Button>
-              <Button onClick={exitFs} aria-label={tr("退出全屏")}
+              </Button>}
+              {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("退出全屏")}
                 className="mobile-fs-exit mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
                 <ICompress size={17} />
-              </Button>
+              </Button>}
             </div>
           </div>
         </>

@@ -356,7 +356,9 @@ export default function Feed({
     duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
     wheelOptions: store.platform === "android" && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
       slots: store.playbackWheel, setVolume, setRate, episode: curEp, episodes, pickEpisode: ep => pickEp(ep), shortcuts: {
-        playPause: togglePlayback, mute: () => setMuted(value => !value), favorite: onFav, pip: togglePip,
+        playPause: togglePlayback, mute: () => setMuted(value => !value), like: onLike, favorite: onFav,
+        comments: () => { if (capabilities.detail.comments) setPanel("comments"); },
+        swipeEpisode: toggleSwipeEp, pip: togglePip,
         clean: () => { setClean(!clean); if (fs) setIdle(!idle); }, fullscreen: () => fs ? exitFs() : enterFs(landscapeVideo),
         episodePicker: () => { if (kind === "video" && capabilities.detail.episodes) setPanel("episodes"); }, settings: () => setPanel("more"),
       },

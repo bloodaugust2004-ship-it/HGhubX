@@ -20,7 +20,7 @@ type Adjustment =
   | { action: "volume"; value: number; initial: number; muted: boolean; y: number }
   | { action: "seek"; value: number; initial: number; x: number }
   | { action: "episode"; value: number; x: number }
-  | { action: "rate" | "holdRate"; hold: SpeedHold };
+  | { action: "rate" | "holdRate"; hold: SpeedHold; initialStep: number };
 
 type Session = {
   origin: HoldPoint;
@@ -61,12 +61,10 @@ export function usePlaybackWheelGesture(
   playbackClock: PlaybackClock,
   effectiveRate: number,
   setTemporaryRate: (rate: number) => void,
-  setLockedRate: (rate: number) => void,
 ) {
   const latest = useRef(options);
   latest.current = options;
   const current = useRef<Session | null>(null);
-  const lastRate = useRef<number>(2);
   const [display, setDisplay] = useState<WheelDisplay | null>(null);
 
   const start = (origin: HoldPoint) => {
@@ -105,7 +103,10 @@ export function usePlaybackWheelGesture(
           break;
         case "rate":
         case "holdRate":
-          session.adjustment = { action: sector.action, hold: startSpeedHold(point, effectiveRate) };
+          {
+            const hold = startSpeedHold(point, effectiveRate);
+            session.adjustment = { action: sector.action, hold, initialStep: hold.step };
+          }
           break;
       }
       if (session.adjustment) triggerHaptic("tick");
@@ -145,7 +146,6 @@ export function usePlaybackWheelGesture(
         const rate = HOLD_SPEED_STEPS[adjustment.hold.step];
         setTemporaryRate(rate);
         value = `${rate}×`;
-        if (adjustment.hold.armed) hint = tr("松手锁定");
         break;
       }
     }
@@ -175,8 +175,11 @@ export function usePlaybackWheelGesture(
     }
     if (adjustment?.action === "rate" || adjustment?.action === "holdRate") {
       if (commit) {
-        lastRate.current = HOLD_SPEED_STEPS[adjustment.hold.step];
-        if (adjustment.hold.armed) setLockedRate(lastRate.current);
+        // The selectable rate zone commits only after a real horizontal detent
+        // change. Entering the zone and releasing must never silently change speed.
+        if (adjustment.action === "rate" && adjustment.hold.step !== adjustment.initialStep) {
+          config.setRate(HOLD_SPEED_STEPS[adjustment.hold.step]);
+        }
       }
       setTemporaryRate(0);
     }
@@ -213,13 +216,10 @@ export function usePlaybackWheelGesture(
           ? RATE_STEPS.find(rate => rate > effectiveRate)
           : RATE_STEPS_DESCENDING.find(rate => rate < effectiveRate);
         if (next !== undefined) {
-          setLockedRate(0);
           config.setRate(next);
         }
         break;
       }
-      case "lockRate": setLockedRate(lastRate.current); break;
-      case "unlockRate": setLockedRate(0); break;
       case "episodePrev":
       case "episodeNext": {
         const target = adjacentEpisode(config, action === "episodePrev" ? -1 : 1);

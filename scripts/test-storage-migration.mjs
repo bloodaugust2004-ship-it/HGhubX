@@ -16,9 +16,9 @@ const state = {
   muteOnStartup: false, swipeEp: false, preferHevc: true,
 };
 // Migration fills the fields omitted by the old seed.
-const playbackWheel = ["volume", "lockRate", "seek", "lockControls", "mute", "playPause", "episode", "rate"]
+const playbackWheel = ["volume", "favorite", "seek", "lockControls", "mute", "playPause", "episode", "rate"]
   .map(action => ({ action, weight: 1 }));
-const migrated = { ...state, balanceVolume: false, fsIdleSecs: 3, idleControlsTransparency: 60, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard", skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, oledGuard: false, playbackWheel };
+const migrated = { ...state, balanceVolume: false, fsIdleSecs: 3, idleControlsTransparency: 60, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard", skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, oledGuard: false, playbackWheel, hiddenPlaybackButtons: [] };
 const oldData = {
   hghub_app_v1: JSON.stringify(state), hghub_swipe_ep_v2: "1", hghub_theme: "light",
 };

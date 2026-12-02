@@ -18,16 +18,17 @@ export const WHEEL_ACTIONS = [
   { id: "rateDown", label: N_("降低倍速"), group: speed },
   { id: "rateUp", label: N_("提高倍速"), group: speed },
   { id: "holdRate", label: N_("临时倍速"), group: speed },
-  { id: "lockRate", label: N_("锁定倍速"), group: speed },
-  { id: "unlockRate", label: N_("解除倍速锁定"), group: speed },
   { id: "episode", label: N_("切集区"), group: episodes },
   { id: "episodePrev", label: N_("上一集"), group: episodes },
   { id: "episodeNext", label: N_("下一集"), group: episodes },
   { id: "episodePicker", label: N_("打开选集"), group: episodes },
+  { id: "swipeEpisode", label: N_("上下划切集"), group: episodes },
   { id: "playPause", label: N_("播放／暂停"), group: playback },
   { id: "mute", label: N_("静音／恢复"), group: playback },
-  { id: "lockControls", label: N_("锁定屏幕"), group: playback },
+  { id: "like", label: N_("点赞"), group: playback },
   { id: "favorite", label: N_("收藏"), group: playback },
+  { id: "comments", label: N_("评论"), group: playback },
+  { id: "lockControls", label: N_("锁定屏幕"), group: playback },
   { id: "fullscreen", label: N_("全屏／退出全屏"), group: playback },
   { id: "clean", label: N_("清屏／恢复控件"), group: playback },
   { id: "pip", label: N_("画中画"), group: playback },
@@ -40,8 +41,24 @@ export type WheelSlot = { action: WheelAction | null; weight: number };
 export type WheelSector = { index: number; action: WheelAction; start: number; end: number; angle: number };
 
 export const DEFAULT_WHEEL_SLOTS: WheelSlot[] = (
-  ["volume", "lockRate", "seek", "lockControls", "mute", "playPause", "episode", "rate"] satisfies WheelAction[]
+  ["volume", "favorite", "seek", "lockControls", "mute", "playPause", "episode", "rate"] satisfies WheelAction[]
 ).map(action => ({ action, weight: 1 }));
+
+/** Feed buttons that can be kept on the screen, moved to the wheel, or both. */
+export const PLAYBACK_BUTTONS = [
+  { id: "like", label: N_("点赞") },
+  { id: "favorite", label: N_("收藏") },
+  { id: "comments", label: N_("评论") },
+  { id: "mute", label: N_("静音") },
+  { id: "episodePicker", label: N_("选集") },
+  { id: "swipeEpisode", label: N_("上下划切集") },
+  { id: "fullscreen", label: N_("全屏") },
+  { id: "rate", label: N_("倍速") },
+  { id: "playPause", label: N_("播放／暂停") },
+  { id: "settings", label: N_("更多") },
+  { id: "lockControls", label: N_("锁定屏幕") },
+] as const;
+export type PlaybackButton = (typeof PLAYBACK_BUTTONS)[number]["id"];
 
 export const MIN_WHEEL_SECTOR_ANGLE = 24;
 const actionIds = new Set<string>(WHEEL_ACTIONS.map(({ id }) => id));

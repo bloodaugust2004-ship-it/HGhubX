@@ -63,8 +63,7 @@ export function useFeedTouchGestures({
     toast(tr("已锁定屏幕"), "info", "playback-hint");
   };
   const wheel = usePlaybackWheelGesture(wheelOptions && { ...wheelOptions, shortcuts: { ...wheelOptions.shortcuts, lockControls } },
-    videoRef, playbackClock, lockedRate || rate, setHoldSpeed,
-    next => setLocked(next > 0 ? { playKey, rate: next } : null));
+    videoRef, playbackClock, lockedRate || rate, setHoldSpeed);
   const wheelEnabled = !!wheelOptions;
   const [cue, setCue] = useState<MobileGestureCue | null>(null);
   const cueTimer = useRef<number | undefined>(undefined);
