@@ -557,6 +557,17 @@ pub(crate) fn active_origins() -> Vec<String> {
         .unwrap_or_default()
 }
 
+pub(crate) fn active_allowed_origins() -> Vec<String> {
+    store_arc()
+        .active_package()
+        .map(|p| {
+            let mut origins = p.manifest.network.origins;
+            origins.extend(p.manifest.network.publish_origins);
+            origins
+        })
+        .unwrap_or_default()
+}
+
 pub(crate) fn active_default_origin() -> String {
     active_origins().into_iter().next().unwrap_or_default()
 }

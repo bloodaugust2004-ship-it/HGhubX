@@ -3,12 +3,12 @@ import {
   api, isMobile,
   type SourceStateSnapshot, type SubscriptionPreview, type SubscriptionSiteInput,
 } from "../../shared/api/api";
-import { formatSourceImportError } from "../../shared/api/errorFormat";
+import { formatApiErrorReason, formatSourceImportError } from "../../shared/api/errorFormat";
 import { useStore } from "../../shared/model/store";
 import { Button, Input, Surface, TextArea } from "../../shared/ui/ios/controls";
 import { Modal, Sheet } from "../../shared/ui/ui";
 import { IBack, ICheck, IClose, ILink, IPin, IRefresh, IScan } from "../../shared/ui/icons";
-import { getLocale, tr } from "../../shared/i18n";
+import { tr, useLocale } from "../../shared/i18n";
 import { pasteText } from "../../shared/lib/clipboard";
 import { buildDemoOfflinePackageJson, isDemoOfflineSource } from "../../shared/lib/demoSource";
 import { STORAGE_KEYS } from "../../shared/storage/storage";
@@ -32,6 +32,7 @@ type OrganizationView = { kind: "groups" } | { kind: "source"; id: string; name:
 const SOURCE_ACTION = "min-h-11 text-[13px] font-medium";
 
 export default function SourceManager({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const locale = useLocale();
   const { toast } = useStore();
   const [state, setState] = useState<SourceStateSnapshot | null>(null);
   const [draft, setDraft] = useState("");
@@ -583,14 +584,22 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                 {checks.checkingIds.has(src.id) ? (
                   <div className="text-[13px] text-mut" role="status">{tr("检测中…")}</div>
                 ) : result && (
-                  <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[13px] px-2 py-1 rounded bg-s3" role="status">
-                    <span className={result.result === "passed" ? "text-mint" : "text-danger"}>
-                      {result.result === "passed" ? tr("测试通过 · {0}ms · {1} 条", result.ms, result.itemCount)
-                        : result.result === "unreachable" ? tr("本次未连通") : tr("本次检测未通过")}
-                    </span>
-                    <time className="text-mut" dateTime={new Date(result.checkedAt).toISOString()}>
-                      {new Date(result.checkedAt).toLocaleString(getLocale())}
-                    </time>
+                  <div className="space-y-0.5 text-[13px] px-2 py-1 rounded bg-s3" role="status">
+                    <div className="flex flex-wrap gap-x-2 gap-y-0.5">
+                      <span className={result.result === "passed" ? "text-mint" : "text-danger"}>
+                        {result.result === "passed" ? tr("测试通过 · {0}ms · {1} 条", result.ms, result.itemCount)
+                          : result.result === "unreachable" ? tr("本次未连通") : tr("本次检测未通过")}
+                      </span>
+                      <time className="text-mut" dateTime={new Date(result.checkedAt).toISOString()}>
+                        {new Date(result.checkedAt).toLocaleString(locale)}
+                      </time>
+                    </div>
+                    {(() => {
+                      const reasonText = result.result !== "passed"
+                        ? ((result.reasonCode ? formatApiErrorReason(result.reasonCode) : null) ?? result.reason)
+                        : undefined;
+                      return reasonText ? <div className="text-[12px] text-mut break-words">{reasonText}</div> : null;
+                    })()}
                   </div>
                 )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, APP_VERSION, hostOf, type CacheStatsReport, type LineState, type LineItem, type PairedPeerSummary, type ProxyState, type SourceStateSnapshot } from "../shared/api/api";
+import { classifyApiError } from "../shared/api/errorFormat";
 import { autoLineEnabled, setAutoLine, pickLine } from "../shared/network/autoLine";
 import { useContentPreferences } from "../shared/model/contentPreferences";
 import { UsageAgreementText } from "../shared/ui/UsageAgreement";
@@ -240,7 +241,7 @@ export default function SettingsPage(){
                 {src.active
                   ?<button data-tv-focus={`src-off-${src.id}`} disabled={busy} onClick={()=>void run(async()=>{setSources(await api.sourceActivate(null));window.dispatchEvent(new Event("hg:line-changed"));window.dispatchEvent(new Event("hg:source-changed"));},"已停用")}>停用</button>
                   :<button data-tv-focus={`src-act-${src.id}`} disabled={busy} onClick={()=>void run(async()=>{setSources(await api.sourceActivate(src.id));window.dispatchEvent(new Event("hg:line-changed"));window.dispatchEvent(new Event("hg:source-changed"));},`已启用 ${src.name}`)}>启用</button>}
-                <button data-tv-focus={`src-test-${src.id}`} disabled={busy} onClick={()=>void run(async()=>{const r=await api.sourceTest(src.id);setMessage(r.ok?`测试通过 · ${r.ms}ms · ${r.itemCount} 条`:`测试失败：${r.error||"失败"}`);},"")}>测试</button>
+                <button data-tv-focus={`src-test-${src.id}`} disabled={busy} onClick={()=>void run(async()=>{const r=await api.sourceTest(src.id);setMessage(r.ok?`测试通过 · ${r.ms}ms · ${r.itemCount} 条`:`测试失败：${r.error?classifyApiError(r.error).message:"失败"}`);},"")}>测试</button>
                 {src.updateUrls.length>0&&<button data-tv-focus={`src-upd-${src.id}`} disabled={busy} onClick={()=>void run(async()=>{const r=await api.sourceCheckUpdate(src.id);setSources(await api.sourceState());setMessage(r.updated?`已更新至 v${r.toVersion}`:`已是最新 v${r.fromVersion}`);},"")}>更新</button>}
                 {src.previousVersion&&<button data-tv-focus={`src-rb-${src.id}`} disabled={busy} onClick={()=>void run(async()=>{const r=await api.sourceRollback(src.id);setSources(await api.sourceState());window.dispatchEvent(new Event("hg:line-changed"));window.dispatchEvent(new Event("hg:source-changed"));setMessage(`已回滚至 v${r.version}`);},"")}>回滚</button>}
                 <button className="tv-danger-btn" data-tv-focus={`src-rm-${src.id}`} disabled={busy} onClick={()=>void run(async()=>{setSources(await api.sourceRemove(src.id));window.dispatchEvent(new Event("hg:line-changed"));window.dispatchEvent(new Event("hg:source-changed"));},"已移除")}>移除</button>

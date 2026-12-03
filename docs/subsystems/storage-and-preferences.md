@@ -68,7 +68,7 @@
 | `hghubx_tags_cache_v1` | — | 全部标签页按 `${sourceId}:${lineEpoch}` 缓存的已过滤非空标签目录（点击刷新强制重探；原值损坏时保留不覆盖） |
 | `hghubx_source_library_v1` | — | 游客态按 `sourceId` 分桶隔离的本地喜欢、收藏、关注与观看历史（`version:1`；首次激活带旧游客数据时单次认领，不向其他源复制） |
 | `hghubx_source_organization_v1` | — | 标准版按 `sourceId` 保存置顶、个人备注和分组归属，以及本机的自定义分组（`version:1`） |
-| `hghubx_source_checks_v1` | — | 标准版按源 ID、版本和安装时间记录最近一次检测时间、结果、耗时及条目数（`version:1`） |
+| `hghubx_source_checks_v1` | — | 标准版按源 ID、版本和安装时间记录最近一次检测时间、结果、耗时、条目数及归一化失败原因与 `reasonCode`（`version:1`） |
 | `hghubx_favorite_details_v1` | — | 「我的收藏」详情快照，按 `${encodeURIComponent(sourceId)}:${accountKey}`（`guest` 或 `user:${user.id}`）分桶隔离（`version:2`，每桶视频/帖子各最多 600 条、最多 16 个分桶）；只存卡片、筛选与续播所需的紧凑字段（标题、封面、标签、评分、集数、磁盘存 `ep_nums` 并在读取时还原 `episodes`、完结状态、更新时间），不落播放直链、简介、作者或账号互动态；按 `keep`（收藏优先、近期观看在后）顺序去重裁剪，尾批写入在 `pagehide` 或页面隐藏时同步落盘，写入失败保留上次快照 |
 | `hghubx_auto_line` | `hg.autoLine` | 自动选线开关 |
 | `hghubx_usage_agreement` | — | 使用协议版本与签署时间 |
@@ -139,7 +139,7 @@
   删除分组只解除归属，不删除源、置顶或备注。置顶、备注和分组在同一源更新、回滚或移除后重新导入时保留，
   不上传账号，不随视频源推送到 TV。更新读取当前值并在写入成功后更新界面；读写失败保留原数据并提示。
 - 视频源检测：[`useSourceChecks.ts`](../../src/features/settings/useSourceChecks.ts) 在标准版面板打开后读取最近结果，
-  单次或批次结束时保存完成项。源的版本或安装时间改变后不展示旧结果。只保存结果与计数，不保存检测地址、
+  单次或批次结束时保存完成项。源的版本或安装时间改变后不展示旧结果。只保存结果、计数与归一化失败原因/`reasonCode`（兼容仅有 `reason` 的旧快照），不保存检测地址、
   上游原始错误或样本标题，不同步到其他设备；读写失败时保留本次内存结果并提示。
 - 账号：boot/restoreSession → `setUser()` → generation++ → 读取该 `[origin,id]` 的本地桶 →
   后台同步；失败保留旧数据，`sync.error` 展示错误，下一次 focus/online/visible 重试。

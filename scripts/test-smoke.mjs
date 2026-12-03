@@ -32,6 +32,7 @@ const tests = [
   ["favorite-status-counts", "scripts/test-favorite-status-counts.mjs"],
   ["favorite-cache", "scripts/test-favorite-cache.mjs"],
   ["i18n", "scripts/test-i18n.mjs"],
+  ["cross-origin-redirect", "scripts/test-cross-origin-redirect.mjs"],
 ];
 
 const failed = [];
