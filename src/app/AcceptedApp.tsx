@@ -8,6 +8,7 @@ import { exitApp } from "../shared/lib/appLifecycle";
 import { runBack, subscribeNativeBack, syncOhosBackIntercept, useHasBackConsumer } from "../shared/lib/back";
 import { useEdgeSwipeBack } from "../shared/ui/hooks/useEdgeSwipeBack";
 import { usePendingDeepLink } from "../shared/lib/deepLink";
+import { usePendingSourceFile, type PendingSourceFile } from "../shared/lib/sourceFileImport";
 import { AppProvider, useStore } from "../shared/model/store";
 import { checkAppUpdateInBackground } from "../shared/model/appUpdater";
 import { watchUpdateChecks } from "../shared/lib/updateSchedule";
@@ -38,25 +39,57 @@ function preSourceShellStyle(): CSSProperties | undefined {
       }) as CSSProperties;
 }
 
+type ImportRequest = { kind: "link"; input: string } | { kind: "file"; file: PendingSourceFile };
+
 function DeepLinkImportPrompt({ onImported }: { onImported: () => void }) {
+  const [link, clearLink] = usePendingDeepLink();
+  const [file, clearFile] = usePendingSourceFile();
+  const [request, setRequest] = useState<ImportRequest | null>(null);
+  useEffect(() => {
+    if (request) return;
+    if (link) setRequest({ kind: "link", input: link });
+    else if (file) setRequest({ kind: "file", file });
+  }, [request, link, file]);
+  if (!request) return null;
+  const clear = () => {
+    if (request.kind === "file") clearFile(request.file.id);
+    else clearLink();
+    setRequest(null);
+  };
+  return <SourceImportPrompt
+    input={request.kind === "file" ? request.file.input : request.input}
+    file={request.kind === "file" ? request.file : undefined}
+    onClose={clear} onImported={onImported}
+  />;
+}
+
+function SourceImportPrompt({ input, file, onClose, onImported }: {
+  input: string;
+  file?: PendingSourceFile;
+  onClose: () => void;
+  onImported: () => void;
+}) {
   const { toast } = useStore();
-  const [target, clear] = usePendingDeepLink();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [subscription, setSubscription] = useState<SubscriptionPreview | null>(null);
 
-  if (!target) return null;
+  const readError = !file?.error ? "" : file.error === "too_large"
+    ? tr("视频源文件超出大小上限（最大 512 KB）")
+    : file.error === "empty" ? tr("视频源文件为空")
+    : file.error === "invalid_json" ? tr("文件不是有效的 JSON 视频源或订阅")
+    : tr("读取文件失败");
   const close = () => {
     setSubscription(null);
     setError("");
-    clear();
+    onClose();
   };
   const confirmImport = async () => {
-    if (busy) return;
+    if (busy || readError || !input) return;
     setBusy(true);
     setError("");
     try {
-      const res = await api.sourceResolveImport(target, true);
+      const res = await api.sourceResolveImport(input, true);
       if (res.kind === "subscription") {
         setSubscription(res.preview);
         return;
@@ -119,12 +152,13 @@ function DeepLinkImportPrompt({ onImported }: { onImported: () => void }) {
           <>
             <div className="text-[15px] font-bold text-on">{tr("导入视频源")}</div>
             <div className="p-2.5 rounded-(--r-sm) bg-s3 text-[12px] text-on font-mono break-all max-h-28 overflow-y-auto">
-              {target}
+              {file ? file.name : input}
             </div>
+            {readError && <p role="alert" className="text-[12px] text-danger break-words">{readError}</p>}
             {error && <p role="alert" className="text-[12px] text-danger break-words">{error}</p>}
             <div className="flex gap-2">
               <Button disabled={busy} onClick={close} className="flex-1 h-9 rounded-(--r-ctl) bg-s3 text-[13px] text-on pressable">{tr("取消")}</Button>
-              <Button disabled={busy} onClick={() => void confirmImport()} className="flex-1 h-9 rounded-(--r-ctl) brand-grad text-[13px] font-semibold text-on-primary pressable disabled:opacity-50">
+              <Button disabled={busy || !!readError || !input} onClick={() => void confirmImport()} className="flex-1 h-9 rounded-(--r-ctl) brand-grad text-[13px] font-semibold text-on-primary pressable disabled:opacity-50">
                 {busy ? tr("导入中…") : tr("导入")}
               </Button>
             </div>

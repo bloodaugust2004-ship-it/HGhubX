@@ -114,6 +114,8 @@
 
 | 2026-12-03 | 轮盘分屏偏好升级 | 升级后自定义横屏布局被竖屏覆盖；分开设置后「画面按钮」提示只统计竖屏 | 把缺少分开设置标记的存档当作显式关闭，提示仍读取单一方向 | 首次迁移保留归一化后仍有差异的横竖屏布局；提示按实际配置方向统计 | [偏好迁移](../src/shared/model/store.tsx)、[画面按钮设置](../src/features/settings/PlaybackControlSettings.tsx) |
 
+| 2026-12-04 | Android 文件管理器导入 JSON 视频源 | 文件管理器或分享面板交给应用的 JSON 可能在启动动画、协议页或 Activity 重建期间丢失，直接展示完整内容也会造成大文件卡顿 | 文件 URI 只在单次 Activity 回调里处理，前端没有等待队列和确认消费协议 | 原生按 FIFO 保留待读文件，前端只展示文件名并复用现有导入确认；读取错误分类显示，确认关闭或成功后按 ID 消费，冷启动和重建从 `peek` 恢复 | [`src-tauri/android/SourceFileImports.kt`](../src-tauri/android/SourceFileImports.kt)、[`src/shared/lib/sourceFileImport.ts`](../src/shared/lib/sourceFileImport.ts)、[`src/app/AcceptedApp.tsx`](../src/app/AcceptedApp.tsx)（临时前端探针） |
+
 新回归的追加方式：
 
 1. 在对应子系统页确认这是当前行为变化，不是提案。

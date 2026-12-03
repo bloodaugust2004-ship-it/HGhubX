@@ -199,6 +199,14 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    `HGhubXTvInstaller.installCachedUpdate()`，Android 8.0+ 未授权时跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`
    并在 `onResume` 返回后自动调起系统安装器。前端状态与交互见 [`src/tv/updater.ts`](../../src/tv/updater.ts)、
    [`src/tv/TvApp.tsx`](../../src/tv/TvApp.tsx) 与 [`src/tv/SettingsPage.tsx`](../../src/tv/SettingsPage.tsx)「关于」分组。
+11. Android 标准版从文件管理器接收 JSON 视频源或订阅文件：Manifest 声明 `application/json`、
+   `text/json`、`application/*+json` 的 `VIEW` 与单文件 `SEND`，使用系统授予的临时读取权限，
+   不申请存储权限。[`SourceFileImports.kt`](../../src-tauri/android/SourceFileImports.kt) 在后台读取，
+   拒绝超过 512 KB 的内容，去除 UTF-8 BOM，只接受顶层 JSON 对象；
+   [`scripts/patch-android-splash.mjs`](../../scripts/patch-android-splash.mjs) 把接收器写入生成的
+   `MainActivity`，`onCreate`/`onNewIntent` 都登记。原生按进程保存待处理队列，前端经
+   `__HG_SOURCE_IMPORT__.peek()`/`ack(id)` 拉取并在确认完成时消费；文件内容不放进
+   `evaluateJavascript`。Activity 重建后同一 Intent 不重复登记，新打开的文件生成新 ID。
 
 ### HarmonyOS（自签版）
 
