@@ -3,7 +3,7 @@ import { fmtTime } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { wheelSectorAt, wheelSectors, type WheelAction, type WheelSector, type WheelSlot } from "../../shared/model/playbackWheel";
 import type { PlaybackClock, VideoHandle } from "../playback";
-import { clampGestureSeek, HOLD_SPEED_STEPS, moveSpeedHold, startSpeedHold, TAP_JUMP_SECS, type HoldPoint, type SpeedHold } from "./mobileHold";
+import { clampGestureSeek, HOLD_SPEED_STEPS, startSpeedHold, TAP_JUMP_SECS, trackSpeedDetent, type HoldPoint, type SpeedDetent } from "./mobileHold";
 import { triggerHaptic } from "../../shared/lib/haptics";
 
 export type WheelPlaybackOptions = {
@@ -20,7 +20,8 @@ type Adjustment =
   | { action: "volume"; value: number; initial: number; muted: boolean; y: number }
   | { action: "seek"; value: number; initial: number; x: number }
   | { action: "episode"; value: number; x: number }
-  | { action: "rate" | "holdRate"; hold: SpeedHold; initialStep: number };
+  | { action: "rate"; detent: SpeedDetent; rates: number[]; initialStep: number }
+  | { action: "holdRate"; rate: number };
 
 type Session = {
   origin: HoldPoint;
@@ -33,7 +34,7 @@ export type WheelDisplay = {
   sectors: WheelSector[];
   origin: HoldPoint;
   selectedIndex: number | null;
-  adjustment?: { action: WheelAction; value: string; hint?: string };
+  adjustment?: { action: WheelAction; value: string };
 };
 
 const SELECT_DISTANCE = 15;
@@ -101,12 +102,14 @@ export function usePlaybackWheelGesture(
         case "episode":
           if (config.episodes.length > 1) session.adjustment = { action: "episode", value: config.episode, x: point.x };
           break;
-        case "rate":
+        case "rate": {
+          const rates = [...new Set([...RATE_STEPS, effectiveRate])].sort((a, b) => a - b);
+          const step = rates.indexOf(effectiveRate);
+          session.adjustment = { action: "rate", rates, initialStep: step, detent: { step, anchorX: point.x, extremeX: point.x, direction: 0 } };
+          break;
+        }
         case "holdRate":
-          {
-            const hold = startSpeedHold(point, effectiveRate);
-            session.adjustment = { action: sector.action, hold, initialStep: hold.step };
-          }
+          session.adjustment = { action: "holdRate", rate: HOLD_SPEED_STEPS[startSpeedHold(point, effectiveRate).step] };
           break;
       }
       if (session.adjustment) triggerHaptic("tick");
@@ -115,7 +118,6 @@ export function usePlaybackWheelGesture(
     const adjustment = session.adjustment;
     if (!adjustment) return;
     let value: string;
-    let hint: string | undefined;
     switch (adjustment.action) {
       case "volume": {
         const next = clampVolume(adjustment.value + (adjustment.y - point.y) / Math.max(point.height * .6, 1));
@@ -141,16 +143,20 @@ export function usePlaybackWheelGesture(
         value = tr("第 {0}集{1}", adjustment.value, "");
         break;
       }
-      default: {
-        if (adjustment.action === "rate") adjustment.hold = moveSpeedHold(adjustment.hold, point);
-        const rate = HOLD_SPEED_STEPS[adjustment.hold.step];
-        setTemporaryRate(rate);
+      case "rate": {
+        adjustment.detent = trackSpeedDetent(adjustment.detent, point.x, adjustment.rates.length - 1);
+        const rate = adjustment.rates[adjustment.detent.step];
+        setTemporaryRate(adjustment.detent.step === adjustment.initialStep ? 0 : rate);
         value = `${rate}×`;
         break;
       }
+      case "holdRate":
+        setTemporaryRate(adjustment.rate);
+        value = `${adjustment.rate}×`;
+        break;
     }
-    setDisplay(previous => previous?.adjustment?.value === value && previous.adjustment.hint === hint
-      ? previous : { origin, sectors, selectedIndex: null, adjustment: { action: adjustment.action, value, hint } });
+    setDisplay(previous => previous?.adjustment?.value === value
+      ? previous : { origin, sectors, selectedIndex: null, adjustment: { action: adjustment.action, value } });
   };
 
   const finish = (cancelled: boolean, point?: HoldPoint) => {
@@ -174,12 +180,8 @@ export function usePlaybackWheelGesture(
       }
     }
     if (adjustment?.action === "rate" || adjustment?.action === "holdRate") {
-      if (commit) {
-        // The selectable rate zone commits only after a real horizontal detent
-        // change. Entering the zone and releasing must never silently change speed.
-        if (adjustment.action === "rate" && adjustment.hold.step !== adjustment.initialStep) {
-          config.setRate(HOLD_SPEED_STEPS[adjustment.hold.step]);
-        }
+      if (commit && adjustment.action === "rate" && adjustment.detent.step !== adjustment.initialStep) {
+        config.setRate(adjustment.rates[adjustment.detent.step]);
       }
       setTemporaryRate(0);
     }

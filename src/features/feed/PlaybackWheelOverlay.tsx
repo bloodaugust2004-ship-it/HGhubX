@@ -3,7 +3,7 @@ import { tr } from "../../shared/i18n";
 import { WHEEL_ACTIONS, type WheelAction, type WheelSector } from "../../shared/model/playbackWheel";
 import {
   IBack, IBoltF, IChevR, IClock, IClose, IComment, IExpand, IEyeOff, IHeart, IList,
-  ILockF, INext, IPip, IPlayF, IRefresh, ISettings, IVertSwap, IVol, IVolMute,
+  ILockF, INext, IPip, IPlayF, IRefresh, ISettings, IStar, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import "../../styles/playback-wheel.css";
 
@@ -11,7 +11,7 @@ type Props = {
   sectors: readonly WheelSector[];
   origin: { x: number; y: number };
   selectedIndex: number | null;
-  adjustment?: { action: WheelAction; value: string; hint?: string };
+  adjustment?: { action: WheelAction; value: string };
 };
 
 const ACTION_ICONS = {
@@ -33,7 +33,7 @@ const ACTION_ICONS = {
   playPause: IPlayF,
   mute: IVolMute,
   like: IHeart,
-  favorite: IHeart,
+  favorite: IStar,
   comments: IComment,
   lockControls: ILockF,
   fullscreen: IExpand,
@@ -103,7 +103,6 @@ export default function PlaybackWheelOverlay({ sectors, origin, selectedIndex, a
       <div className="playback-wheel-adjustment" role="status" aria-label={actionLabel(adjustment.action)}>
         <ActionGlyph action={adjustment.action} size={19} />
         <strong>{adjustment.value}</strong>
-        {adjustment.hint && <span className="playback-wheel-hint">{adjustment.hint}</span>}
       </div>
     ) : (
       <div className="playback-wheel-dial" role="status" aria-label={label}>

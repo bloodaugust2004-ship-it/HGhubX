@@ -21,6 +21,7 @@ type Args = {
   controlsLocked: boolean;
   setControlsLocked: (value: boolean) => void;
   showHoldGuide: boolean;
+  useLegacyHold: boolean;
   wheelOptions?: WheelPlaybackOptions;
   rate: number;
   rotated: boolean;
@@ -50,7 +51,7 @@ type Args = {
 };
 
 export function useFeedTouchGestures({
-  videoRef, pinchRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, wheelOptions, rate,
+  videoRef, pinchRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, useLegacyHold, wheelOptions, rate,
   rotated, fs, clean, setClean, idle, autoIdle, setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
   episodesLength, go, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast,
 }: Args) {
@@ -194,6 +195,7 @@ export function useFeedTouchGestures({
           }
           return;
         }
+        if (!useLegacyHold) return;
         const handle = videoRef.current;
         const video = handle?.el();
         if (!handle || !video || !handle.isActive() || document.hidden || lockedRate || video.paused) return;

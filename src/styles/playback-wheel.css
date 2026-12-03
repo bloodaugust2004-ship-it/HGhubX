@@ -147,8 +147,3 @@
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-
-.playback-wheel-hint {
-  color: var(--p-mut);
-  font-size: 12px;
-}

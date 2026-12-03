@@ -216,10 +216,10 @@ export function FeedPlayerShellChrome({
               paddingLeft: fsSafeLeft,
               paddingRight: rotated ? "calc(var(--sab, 0px) + 72px)" : "calc(var(--sar, 0px) + 72px)",
             }}>
-            {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("返回")}
+            <Button onClick={exitFs} aria-label={tr("返回")}
               className="mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
               <IBack size={19} />
-            </Button>}
+            </Button>
             <span className="mobile-fs-title">{meta.title}</span>
             {kind === "video" && episodes.length > 0 && (
               <span className="mobile-fs-ep-pill">{tr("第 {0}/{1} 集", curEp, episodes.length)}</span>

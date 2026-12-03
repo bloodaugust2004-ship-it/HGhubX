@@ -57,7 +57,7 @@ export const PLAYBACK_BUTTONS = [
   { id: "playPause", label: N_("播放／暂停") },
   { id: "settings", label: N_("更多") },
   { id: "lockControls", label: N_("锁定屏幕") },
-] as const;
+] as const satisfies ReadonlyArray<{ id: WheelAction; label: string }>;
 export type PlaybackButton = (typeof PLAYBACK_BUTTONS)[number]["id"];
 
 export const MIN_WHEEL_SECTOR_ANGLE = 24;
@@ -73,9 +73,10 @@ export function normalizePlaybackWheel(value: unknown): WheelSlot[] {
   return DEFAULT_WHEEL_SLOTS.map((fallback, index) => {
     const saved: unknown = Array.isArray(value) ? value[index] : undefined;
     if (!saved || typeof saved !== "object") return { ...fallback };
-    const { action, weight } = saved as Partial<WheelSlot>;
+    const { action, weight } = saved as { action?: unknown; weight?: unknown };
+    if (action === "lockRate" || action === "unlockRate") return { action: null, weight: validWeight(weight) };
     if (action !== null && (typeof action !== "string" || !actionIds.has(action))) return { ...fallback };
-    return { action, weight: validWeight(weight) };
+    return { action: action as WheelAction | null, weight: validWeight(weight) };
   });
 }
 

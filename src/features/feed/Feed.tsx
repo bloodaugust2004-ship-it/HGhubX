@@ -352,17 +352,16 @@ export default function Feed({
   } = useFeedTouchGestures({
     videoRef, pinchRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, rate,
     rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
-    episodesLength: episodes.length, go,
-    duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
-    wheelOptions: store.platform === "android" && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
+    episodesLength: episodes.length, go, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
+    useLegacyHold: store.platform !== "android",
+    wheelOptions: store.platform === "android" && !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
       slots: store.playbackWheel, setVolume, setRate, episode: curEp, episodes, pickEpisode: ep => pickEp(ep), shortcuts: {
         playPause: togglePlayback, mute: () => setMuted(value => !value), like: onLike, favorite: onFav,
-        comments: () => { if (capabilities.detail.comments) setPanel("comments"); },
-        swipeEpisode: toggleSwipeEp, pip: togglePip,
+        comments: capabilities.detail.comments ? () => setPanel("comments") : undefined, pip: togglePip,
+        swipeEpisode: kind === "video" && capabilities.detail.episodes && episodes.length > 1 ? toggleSwipeEp : undefined,
         clean: () => { setClean(!clean); if (fs) setIdle(!idle); }, fullscreen: () => fs ? exitFs() : enterFs(landscapeVideo),
-        episodePicker: () => { if (kind === "video" && capabilities.detail.episodes) setPanel("episodes"); }, settings: () => setPanel("more"),
-      },
-    } : undefined,
+        episodePicker: kind === "video" && capabilities.detail.episodes ? () => setPanel("episodes") : undefined, settings: () => setPanel("more"),
+      } } : undefined,
   });
   const pauseEpisodeHintVisible = !isDesktop && fs && active && kind === "video" && paused && !err && !scrub && !wheelDisplay && barPct === null && !controlsLocked && episodes.length > 1;
   useStickyToast(pauseEpisodeHintVisible, tr("第 {0}集{1}", curEp, ` / ${episodes.length}`), "playback-hint", "info");

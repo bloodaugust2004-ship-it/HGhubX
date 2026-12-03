@@ -39,6 +39,8 @@ export default function PlaybackControlSettings() {
   };
 
   return <div className="playback-control-settings">
+    <PlaybackWheelSettings />
+    <div className="playback-control-heading text-[13px] text-mut">{tr("画面按钮")}</div>
     {PLAYBACK_BUTTONS.map(button => {
       const count = wheelCount(playbackWheel, button.id);
       const placement = count > 0
@@ -50,14 +52,13 @@ export default function PlaybackControlSettings() {
           <div className="text-[14px] text-on">{tr(button.label)}</div>
           <div className="playback-control-placement text-[12px] text-mut">{placement}</div>
         </div>
-        <Toggle desktop on={!hidden.has(button.id)} onChange={value => setScreenVisible(button.id, value)} label={tr(button.label)} />
+        <Toggle desktop on={!hidden.has(button.id)} onChange={value => setScreenVisible(button.id, value)} label={tr("在画面显示：{0}", tr(button.label))} />
       </div>;
     })}
     <div className="playback-control-actions">
-      <Button variant="secondary" className="min-h-[42px] flex-1" onClick={() => setHiddenPlaybackButtons([])}>
+      <Button variant="secondary" className="min-h-[44px] flex-1" disabled={hidden.size === 0} onClick={() => setHiddenPlaybackButtons([])}>
         {tr("恢复画面按钮")}
       </Button>
     </div>
-    <PlaybackWheelSettings />
   </div>;
 }

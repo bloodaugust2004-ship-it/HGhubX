@@ -63,7 +63,9 @@ export function startSpeedHold(point: HoldPoint, baseRate: number): SpeedHold {
   };
 }
 
-function trackSpeedDetent(hold: SpeedHold, x: number) {
+export type SpeedDetent = Pick<SpeedHold, "step" | "anchorX" | "extremeX" | "direction">;
+
+export function trackSpeedDetent(hold: SpeedDetent, x: number, maxStep = HOLD_SPEED_STEPS.length - 1): SpeedDetent {
   let { anchorX, extremeX, direction } = hold;
   const fromExtreme = x - extremeX;
   // Small jitter keeps the current direction; a real turn counts from the peak, not the old detent.
@@ -73,7 +75,6 @@ function trackSpeedDetent(hold: SpeedHold, x: number) {
   }
   if ((x - extremeX) * direction > 0) extremeX = x;
   const notches = Math.trunc((x - anchorX) / HOLD_SPEED_NOTCH_PX);
-  const maxStep = HOLD_SPEED_STEPS.length - 1;
   const step = Math.max(0, Math.min(maxStep, hold.step + notches));
   const atEnd = direction === 1 && step === maxStep || direction === -1 && step === 0;
   return { step, anchorX: atEnd ? extremeX : anchorX + (step - hold.step) * HOLD_SPEED_NOTCH_PX, extremeX, direction };

@@ -18,6 +18,7 @@
 .ios-wheel-settings-footer > button { min-height:44px; padding:8px 12px; font-size:13px; }
 .ios-wheel-settings-footer > button:last-child { flex:1; }
 .playback-control-settings { display:grid; gap:0; }
-.playback-control-setting { min-height:62px !important; }
+.playback-control-settings .playback-control-setting { min-height:62px; }
+.playback-control-heading { padding:12px 14px 4px; }
 .playback-control-placement { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .playback-control-actions { display:flex; gap:8px; padding:12px 14px; }
