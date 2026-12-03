@@ -9,7 +9,8 @@
 | --- | --- |
 | 包格式、版本、验证、分享口令 | [manifest.rs](../../src-tauri/src/source/manifest.rs)、[verify.rs](../../src-tauri/src/source/verify.rs) |
 | 导入、更新、回滚、检测、激活 | [commands.rs](../../src-tauri/src/source/commands.rs)、[store.rs](../../src-tauri/src/source/store.rs) |
-| Android 外部文件接收与导入确认 | [SourceFileImports.kt](../../src-tauri/android/SourceFileImports.kt)、[sourceFileImport.ts](../../src/shared/lib/sourceFileImport.ts)、[AcceptedApp.tsx](../../src/app/AcceptedApp.tsx) |
+| Android 外部文件接收与自动导入 | [SourceFileImports.kt](../../src-tauri/android/SourceFileImports.kt)、[sourceFileImport.ts](../../src/shared/lib/sourceFileImport.ts)、[AcceptedApp.tsx](../../src/app/AcceptedApp.tsx) |
+| 设置内视频源管理与首启引导 | [SourceManager.tsx](../../src/features/settings/SourceManager.tsx)、[SourceOnboarding.tsx](../../src/app/startup/SourceOnboarding.tsx)、[store.tsx](../../src/shared/model/store.tsx) |
 | 方法调用、网络及持久宿主原语 | [runtime.rs](../../src-tauri/src/source/runtime.rs)、[业务 IPC](../../src-tauri/src/api/) |
 | 前端接口与卡片类型 | [api.ts](../../src/shared/api/api.ts)、[types.ts](../../src/shared/api/types.ts) |
 | 标准版与 TV 的源更新入口 | [sourceAutoUpdate.ts](../../src/shared/model/sourceAutoUpdate.ts)、[TvProvider.tsx](../../src/tv/TvProvider.tsx) |
@@ -29,10 +30,14 @@
    插件是否把 HTTP 错误吞成空数组。检测只核对所选列表方法和条目数组，不保证详情或播放可用。
 6. Android 标准版支持在文件管理器中选择 HGhubX 打开 JSON 文件，以及在工作应用里分享单个
    JSON 文件到 HGhubX。原生端在后台读取最多 512 KB 的 UTF-8 JSON 对象，去除文件开头的 BOM；
-   前端只显示文件名，等待用户点「导入」才调用既有 `source_resolve_import`。订阅 JSON 继续进入
-   站点选择器，包校验、签名与初始化流程不变。读取失败、空文件、体积超限与 JSON 无效分别
-   显示错误，取消不安装、不激活。冷启动或协议页期间保留待处理文件，连续文件按接收顺序
-   处理，当前确认框关闭或成功导入后才消费对应消息，队列最多 8 个。
+   前端对有效文件直接调用既有 `source_resolve_import` 加载，不再弹出中间二次确认框；仅在遇到
+   订阅 JSON 时直接打开站点选择器，或在读取失败／校验失败／空文件／超限时弹窗展示文件名与错误。
+   包校验、签名与初始化流程不变，取消、关闭错误弹窗或成功导入后按 ID 消费对应消息，队列最多 8 个。
+7. 应用内「文件」选源入口（[SourceManager.tsx](../../src/features/settings/SourceManager.tsx) 与
+   [SourceOnboarding.tsx](../../src/app/startup/SourceOnboarding.tsx)）在选定非空文件后直接发起导入，
+   不把文件内容写入输入框等待二次点击「导入」（空文件或读取失败直接提示错误，不覆盖已有草稿）。
+   在「设置 → 视频源」（含从无源引导页打开的设置页）导入或切换活动源后，客户端仅清理内容子页面并
+   保留设置页面与「视频源」管理面板，不立即自动返回主页；直接在首次无源引导页导入并激活后仍直接进入主页。
 
 ## 验证
 

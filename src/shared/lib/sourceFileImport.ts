@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-/** A JSON source file read by the Android shell and waiting for UI confirmation. */
+/** A JSON source file read by the Android shell and waiting for UI import. */
 export interface PendingSourceFile {
   id: string;
   name: string;

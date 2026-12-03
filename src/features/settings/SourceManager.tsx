@@ -134,8 +134,9 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
     });
   };
 
-  const doImport = async () => {
-    const raw = draft.trim();
+  const doImport = async (inputOverride?: string) => {
+    const fromOverride = typeof inputOverride === "string";
+    const raw = (fromOverride ? inputOverride : draft).trim();
     if (!raw || busy || sourceActionsBusy) return;
     setBusy(true);
     setError("");
@@ -145,7 +146,7 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
         setSubscription(res.preview);
         return;
       }
-      setDraft("");
+      if (!fromOverride) setDraft("");
       await load();
       notifySourceChanged();
       toast(tr("已导入 {0} v{1}", res.summary.name, res.summary.version), "ok");
@@ -222,14 +223,21 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
   };
 
   const onFilePick = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || busy || sourceActionsBusy) return;
+    let raw = "";
     try {
-      setDraft((await file.text()).trim());
+      raw = (await file.text()).trim();
     } catch {
       setError(tr("读取文件失败"));
+      return;
     } finally {
       if (fileRef.current) fileRef.current.value = "";
     }
+    if (!raw) {
+      setError(tr("视频源文件为空"));
+      return;
+    }
+    await doImport(raw);
   };
 
   const activate = async (id: string | null, name?: string) => {
@@ -376,7 +384,7 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                 <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                   {isMobile && <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => setScanOpen(true)} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}><IScan size={14} /> {tr("扫码")}</Button>}
                   <Button variant="secondary" onClick={pasteClipboard} className={SOURCE_ACTION}>{tr("粘贴")}</Button>
-                  <Button variant="secondary" onClick={() => fileRef.current?.click()} className={SOURCE_ACTION}>{tr("文件")}</Button>
+                  <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => fileRef.current?.click()} className={SOURCE_ACTION}>{tr("文件")}</Button>
                   <input ref={fileRef} type="file" accept=".json,.hgsrc,.txt" className="hidden" onChange={(e) => void onFilePick(e.target.files?.[0])} />
                 </div>
               </div>

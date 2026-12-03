@@ -57,6 +57,7 @@ function DeepLinkImportPrompt({ onImported }: { onImported: () => void }) {
     setRequest(null);
   };
   return <SourceImportPrompt
+    key={request.kind === "file" ? `file:${request.file.id}` : `link:${request.input}`}
     input={request.kind === "file" ? request.file.input : request.input}
     file={request.kind === "file" ? request.file : undefined}
     onClose={clear} onImported={onImported}
@@ -73,19 +74,23 @@ function SourceImportPrompt({ input, file, onClose, onImported }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [subscription, setSubscription] = useState<SubscriptionPreview | null>(null);
+  const busyRef = useRef(false);
+  const autoStartedRef = useRef(false);
 
   const readError = !file?.error ? "" : file.error === "too_large"
     ? tr("视频源文件超出大小上限（最大 512 KB）")
     : file.error === "empty" ? tr("视频源文件为空")
     : file.error === "invalid_json" ? tr("文件不是有效的 JSON 视频源或订阅")
     : tr("读取文件失败");
-  const close = () => {
+  const autoFile = Boolean(file && !readError && input);
+  const close = useCallback(() => {
     setSubscription(null);
     setError("");
     onClose();
-  };
-  const confirmImport = async () => {
-    if (busy || readError || !input) return;
+  }, [onClose]);
+  const confirmImport = useCallback(async () => {
+    if (busyRef.current || readError || !input) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -94,19 +99,26 @@ function SourceImportPrompt({ input, file, onClose, onImported }: {
         setSubscription(res.preview);
         return;
       }
+      close();
       window.dispatchEvent(new CustomEvent("hg:line-changed"));
       window.dispatchEvent(new CustomEvent("hg:source-changed"));
       toast(tr("已导入 {0} v{1}", res.summary.name, res.summary.version), "ok");
-      close();
       onImported();
     } catch (e) {
       setError(formatSourceImportError(e).message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  };
+  }, [readError, input, close, toast, onImported]);
+  useEffect(() => {
+    if (!autoFile || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    void confirmImport();
+  }, [autoFile, confirmImport]);
   const confirmSubscription = async (items: SubscriptionSiteInput[]) => {
-    if (busy || !items.length) return;
+    if (busyRef.current || !items.length) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -118,6 +130,7 @@ function SourceImportPrompt({ input, file, onClose, onImported }: {
           : tr("失败"));
         return;
       }
+      close();
       window.dispatchEvent(new CustomEvent("hg:line-changed"));
       window.dispatchEvent(new CustomEvent("hg:source-changed"));
       toast(
@@ -126,14 +139,16 @@ function SourceImportPrompt({ input, file, onClose, onImported }: {
           : tr("已导入 {0} 个视频源", res.imported.length),
         res.failed.length > 0 ? "info" : "ok",
       );
-      close();
       onImported();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e || tr("失败")));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
+
+  if (autoFile && !subscription && !error) return null;
 
   return (
     <Modal open onClose={() => { if (!busy) close(); }} label={tr("导入视频源")} width={subscription ? 480 : 420}>
@@ -144,7 +159,13 @@ function SourceImportPrompt({ input, file, onClose, onImported }: {
             <SubscriptionPicker
               preview={subscription}
               busy={busy}
-              onCancel={() => { setSubscription(null); setError(""); }}
+              onCancel={() => {
+                if (file) close();
+                else {
+                  setSubscription(null);
+                  setError("");
+                }
+              }}
               onConfirm={confirmSubscription}
             />
           </>
@@ -157,10 +178,12 @@ function SourceImportPrompt({ input, file, onClose, onImported }: {
             {readError && <p role="alert" className="text-[12px] text-danger break-words">{readError}</p>}
             {error && <p role="alert" className="text-[12px] text-danger break-words">{error}</p>}
             <div className="flex gap-2">
-              <Button disabled={busy} onClick={close} className="flex-1 h-9 rounded-(--r-ctl) bg-s3 text-[13px] text-on pressable">{tr("取消")}</Button>
-              <Button disabled={busy || !!readError || !input} onClick={() => void confirmImport()} className="flex-1 h-9 rounded-(--r-ctl) brand-grad text-[13px] font-semibold text-on-primary pressable disabled:opacity-50">
-                {busy ? tr("导入中…") : tr("导入")}
-              </Button>
+              <Button disabled={busy} onClick={close} className="flex-1 h-9 rounded-(--r-ctl) bg-s3 text-[13px] text-on pressable">{file ? tr("关闭") : tr("取消")}</Button>
+              {(!file || (!readError && !!input)) && (
+                <Button disabled={busy || !!readError || !input} onClick={() => void confirmImport()} className="flex-1 h-9 rounded-(--r-ctl) brand-grad text-[13px] font-semibold text-on-primary pressable disabled:opacity-50">
+                  {busy ? tr("导入中…") : file ? tr("重试") : tr("导入")}
+                </Button>
+              )}
             </div>
           </>
         )}
@@ -186,13 +209,11 @@ function SourceGate() {
   const readyForApp =
     sourceState === "unsupported" ||
     (sourceState !== null && Boolean(sourceState.activeSourceId));
+  const showPreSource = sourceState !== null && sourceState !== "unsupported" && (!readyForApp || settingsOpen);
 
   useEffect(() => {
-    if (readyForApp) {
-      setSettingsOpen(false);
-      if (sourceState === "unsupported" || activeSource?.capabilities.lines) {
-        initAutoLine();
-      }
+    if (readyForApp && (sourceState === "unsupported" || activeSource?.capabilities.lines)) {
+      initAutoLine();
     }
   }, [readyForApp, sourceState, activeSource?.capabilities.lines]);
 
@@ -202,7 +223,7 @@ function SourceGate() {
     setSettingsOpen(false);
     refreshSourceState();
   }, [refreshSourceState]);
-  useEdgeSwipeBack(settingsLayerRef, isMobile && !readyForApp && settingsOpen, closePreSourceSettings);
+  useEdgeSwipeBack(settingsLayerRef, isMobile && showPreSource && settingsOpen, closePreSourceSettings);
 
   const preSourceBackRef = useRef<() => void>(() => {});
   preSourceBackRef.current = () => {
@@ -217,7 +238,7 @@ function SourceGate() {
   };
 
   useEffect(() => {
-    if (sourceState === null || readyForApp) return undefined;
+    if (sourceState === null || !showPreSource) return undefined;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) {
@@ -232,44 +253,43 @@ function SourceGate() {
       window.removeEventListener("keydown", onKey);
       unsubNative();
     };
-  }, [sourceState, readyForApp]);
+  }, [sourceState, showPreSource]);
 
   useEffect(() => {
-    if (sourceState === null || readyForApp) return;
+    if (sourceState === null || !showPreSource) return;
     syncOhosBackIntercept(platform, hasBackConsumer || settingsOpen);
-  }, [sourceState, readyForApp, hasBackConsumer, settingsOpen]);
+  }, [sourceState, showPreSource, hasBackConsumer, settingsOpen]);
 
   if (sourceState === null) return null;
-  if (sourceState !== "unsupported" && !sourceState.activeSourceId) {
-    return (
-      <div className={`fixed inset-0 bg-bg plat-${platform}`} style={preSourceShellStyle()}>
-        <div
-          className={`absolute inset-0 ${settingsOpen ? "ios-layer-hidden" : ""}`}
-          aria-hidden={settingsOpen || undefined}
-          inert={settingsOpen || undefined}
-        >
-          <SourceOnboarding
-            state={sourceState}
-            onChanged={refreshSourceState}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
-        </div>
-        {settingsOpen && (
-          <div ref={settingsLayerRef} className="absolute inset-0 bg-bg z-10">
-            <Suspense fallback={null}>
-              <Settings wide={wide} onBack={closePreSourceSettings} />
-            </Suspense>
-          </div>
-        )}
-        <DeepLinkImportPrompt onImported={refreshSourceState} />
-        <ToastHost />
-        <OledBurnInGuard enabled={oledGuard} />
-      </div>
-    );
-  }
   return (
     <>
-      <App />
+      {showPreSource ? (
+        <div className={`fixed inset-0 bg-bg plat-${platform}`} style={preSourceShellStyle()}>
+          {!readyForApp && (
+            <div
+              className={`absolute inset-0 ${settingsOpen ? "ios-layer-hidden" : ""}`}
+              aria-hidden={settingsOpen || undefined}
+              inert={settingsOpen || undefined}
+            >
+              <SourceOnboarding
+                state={sourceState}
+                onChanged={refreshSourceState}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
+            </div>
+          )}
+          {settingsOpen && (
+            <div ref={settingsLayerRef} className="absolute inset-0 bg-bg z-10">
+              <Suspense fallback={null}>
+                <Settings wide={wide} onBack={closePreSourceSettings} />
+              </Suspense>
+            </div>
+          )}
+          <ToastHost />
+        </div>
+      ) : (
+        <App />
+      )}
       <DeepLinkImportPrompt onImported={refreshSourceState} />
       <OledBurnInGuard enabled={oledGuard} />
     </>
