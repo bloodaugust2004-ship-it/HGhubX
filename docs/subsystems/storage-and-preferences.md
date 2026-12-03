@@ -97,6 +97,7 @@
    `idleControlsTransparency` 保存淡化阶段的整数透明百分比（10–90，默认 60），旧记录缺字段时取默认。
    `playbackWheel` 和 `playbackWheelLandscape` 分别保留竖屏、横屏每个方位的动作与权重；`playbackWheelSplit`（默认 `false`）
    决定是否拆开分别设置：联动时横屏始终跟随竖屏（读取与写入都同步），拆开后才各自独立，没有横屏记录时沿用竖屏记录。
+   对没有 `playbackWheelSplit` 的旧记录，归一化后仍不同的横竖屏配置保持独立，不覆盖既有横屏布局。
    手调分界还存顺时针相邻方位与角度，相邻方位变化后失效的分界会重新分配。旧 `holdRate` 转为 `rate`，保留方位、权重和有效边界；
    已下架的 `episode`／`episodePrev`／`episodeNext`／`playPause` 按留空迁移；全部留空的布局仍然留空。轮盘独立偏好同样保存在 `hghubx_app_v1`：
    `playbackWheelTransparency` 是 0–100 的整数百分比（默认 70）；`playbackWheelHaptics` 默认为 `app`，

@@ -205,7 +205,8 @@ function loadPersist(): Persist {
       try { localStorage.setItem(STORAGE_KEYS.swipeEp, "1"); } catch { /* ignore */ }
       return DEFAULTS;
     }
-    const p = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Persist>) };
+    const saved = JSON.parse(raw) as Partial<Persist> | null;
+    const p = { ...DEFAULTS, ...saved };
     // 只在启动时应用；本次使用中取消静音不会关闭此偏好。
     const muteOnStartup = p.muteOnStartup !== false;
     /* 1.2.9 起上下划默认就是切集。老配置里 swipeEp 存的 false 是当年的默认值，
@@ -227,10 +228,14 @@ function loadPersist(): Persist {
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const playbackWheel = normalizePlaybackWheel(p.playbackWheel);
-    const playbackWheelSplit = p.playbackWheelSplit === true;
-    const playbackWheelLandscape = playbackWheelSplit
-      ? normalizePlaybackWheel(p.playbackWheelLandscape ?? p.playbackWheel)
+    const savedLandscape = Array.isArray(saved?.playbackWheelLandscape)
+      ? normalizePlaybackWheel(saved.playbackWheelLandscape)
       : playbackWheel;
+    // Older installs could already edit both layouts independently.
+    const playbackWheelSplit = saved?.playbackWheelSplit === true || (
+      saved?.playbackWheelSplit === undefined && JSON.stringify(savedLandscape) !== JSON.stringify(playbackWheel)
+    );
+    const playbackWheelLandscape = playbackWheelSplit ? savedLandscape : playbackWheel;
     const playbackWheelTransparency = normalizeWheelTransparency(p.playbackWheelTransparency);
     const playbackWheelHaptics = normalizeWheelHaptics(p.playbackWheelHaptics);
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);

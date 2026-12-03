@@ -29,7 +29,7 @@ function wheelCount(slots: ReadonlyArray<{ action: string | null }>, id: Playbac
  * may stay on the screen, move to the wheel, or be available in both places.
  */
 export default function PlaybackControlSettings() {
-  const { hiddenPlaybackButtons, setHiddenPlaybackButtons, playbackWheel } = useStore();
+  const { hiddenPlaybackButtons, setHiddenPlaybackButtons, playbackWheel, playbackWheelLandscape, playbackWheelSplit } = useStore();
   const hidden = new Set(hiddenPlaybackButtons);
   const setScreenVisible = (id: PlaybackButton, visible: boolean) => {
     const next = new Set(hiddenPlaybackButtons);
@@ -42,9 +42,12 @@ export default function PlaybackControlSettings() {
     <div className="playback-control-heading text-[13px] text-mut">{tr("画面按钮")}</div>
     {PLAYBACK_BUTTONS.map(button => {
       const count = wheelCount(playbackWheel, button.id);
-      const placement = count > 0
-        ? tr("轮盘已配置 {0} 处", count)
-        : tr("轮盘未配置");
+      const landscapeCount = wheelCount(playbackWheelLandscape, button.id);
+      const placement = !count && !landscapeCount
+        ? tr("轮盘未配置")
+        : playbackWheelSplit
+          ? tr("竖屏 {0} 处 · 横屏 {1} 处", count, landscapeCount)
+          : tr("轮盘已配置 {0} 处", count);
       return <div className="ios-settings-row playback-control-setting" key={button.id}>
         <span className="ios-setting-icon" aria-hidden="true">{ICONS[button.id]}</span>
         <div className="flex-1 min-w-0">

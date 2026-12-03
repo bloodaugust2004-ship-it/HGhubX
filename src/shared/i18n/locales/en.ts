@@ -653,6 +653,7 @@ const en: Record<string, string> = {
   "在画面显示：{0}": "Show on screen: {0}",
   "轮盘已配置 {0} 处": "Assigned to wheel in {0} places",
   "轮盘未配置": "Not assigned to wheel",
+  "竖屏 {0} 处 · 横屏 {1} 处": "Portrait {0} · Landscape {1}",
   "恢复等分": "Reset equal sizes",
   "长按打开轮盘，拖动选择，松手确认": "Hold to open the wheel, drag to choose, release to confirm",
   "上滑锁定": "Slide up to lock",
