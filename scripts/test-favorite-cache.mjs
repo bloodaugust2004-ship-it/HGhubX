@@ -8,8 +8,10 @@ import { installFixture } from "./fixtures/app-ui.mjs";
 // #386 回归：「我的-收藏」详情快照。
 // 场景 A：无快照冷启动仍按 6 条一批拉全量（旧代码 hydration 可能跑两轮，故按去重 id 覆盖断言），
 //         并把紧凑详情落盘到 hghubx_favorite_details_v1。
-// 场景 B：有快照热启动时 6 张卡在任何 api_video 重验调用之前渲染（严格 ===0），随后后台重验全部 6 条。
-// 场景 C：快照渲染后筛选计数（不限/未看完/已看完/连载中/已完结）立即可用。
+// 场景 B：有快照热启动时扣住全部 api_video 响应（invoke 已发出但不 resolve），
+//         6 张卡必须在「0 个响应已送达」时渲染——确定性证明画卡不依赖重验结果，无微任务竞态。
+//         随后放行响应，后台重验须去重覆盖全部 6 个 id（hydration 可能跑两轮，按去重断言），快照保持完整。
+// 场景 C：响应仍被扣住时筛选计数（不限/未看完/已看完/连载中/已完结）已全部就绪。
 const SNAPSHOT_KEY = "hghubx_favorite_details_v1";
 const FAV_IDS = [1, 2, 3, 4, 5, 6];
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -61,23 +63,25 @@ try {
     const invoke = window.__TAURI_INTERNALS__.invoke;
     // init script 每次页面加载重跑：计数天然按加载分桶，reload 后自动清零。
     window.__videoCalls = [];
-    window.__callsAtFirstCards = undefined;
-    // 在「6 张卡首次出现」的同一次 DOM 变更微任务里原子记录 api_video 计数。
-    // MutationObserver 微任务先于 React passive effect（重验 invoke 在 effect 里发出），
-    // 因此能无竞态地区分「快照同步渲染（0 次调用）」与「等详情返回才渲染（6 次调用）」。
-    const observer = new MutationObserver(() => {
-      if (window.__callsAtFirstCards === undefined
-        && document.querySelectorAll(".ios-poster-title").length === 6) {
-        window.__callsAtFirstCards = window.__videoCalls.length;
-        observer.disconnect();
-      }
-    });
-    observer.observe(document, { childList: true, subtree: true });
+    window.__videoResponses = 0;
+    // 热启动阶段（localStorage 标记）扣住 api_video 响应：调用照常记录，
+    // 但 promise 挂起直到测试显式放行。卡片若依赖重验结果就永远画不出来。
+    const hold = localStorage.getItem("__test_hold_video_responses") === "1";
+    let released = !hold;
+    const pending = [];
+    window.__releaseVideoResponses = () => {
+      released = true;
+      for (const resolve of pending.splice(0)) resolve();
+    };
     window.__TAURI_INTERNALS__.invoke = async (command, args = {}) => {
       if (command === "api_video") {
         window.__videoCalls.push(args.id);
         const row = details.find(item => item.id === args.id);
-        if (row) return row;
+        if (row) {
+          if (!released) await new Promise(resolve => pending.push(resolve));
+          window.__videoResponses += 1;
+          return row;
+        }
       }
       return invoke(command, args);
     };
@@ -143,14 +147,18 @@ try {
   await page.screenshot({ path: fileURLToPath(new URL("01-cold-start.png", output)), animations: "disabled" });
 
   // 场景 B：热启动有快照（同一 context reload，localStorage 保留）。
+  // 扣住全部 api_video 响应后，6 张卡仍须渲染：严格断言送达响应数 ===0。
+  await page.evaluate(() => localStorage.setItem("__test_hold_video_responses", "1"));
   await page.reload({ waitUntil: "commit" });
-  await page.waitForFunction(() => window.__callsAtFirstCards !== undefined, null, { timeout: 15000 });
-  await waitCards(6);
-  assert.equal(await page.evaluate(() => window.__callsAtFirstCards), 0,
-    "warm start must render all 6 snapshot cards before any api_video revalidation call");
+  await page.waitForFunction(() => document.querySelectorAll(".ios-poster-title").length === 6, null, { timeout: 10000 })
+    .catch(() => {});
+  assert.equal(await page.locator(".ios-poster-title").count(), 6,
+    "warm start must render all 6 snapshot cards while every api_video response is withheld");
+  assert.equal(await page.evaluate(() => window.__videoResponses), 0,
+    "snapshot cards must not depend on any api_video response");
   await page.screenshot({ path: fileURLToPath(new URL("02-warm-first-cards.png", output)), animations: "disabled" });
 
-  // 场景 C：快照渲染后筛选计数立即可用（未看完 2 / 已看完 4，与 favorite-status 同一进度覆盖）。
+  // 场景 C：响应仍被扣住，筛选计数已全部来自快照（未看完 2 / 已看完 4，与 favorite-status 同一进度覆盖）。
   await openFilter();
   assert.equal(await normalize(filterOption("watch", "all")), "不限 6");
   assert.equal(await normalize(filterOption("watch", "watching")), "未看完 2");
@@ -160,9 +168,17 @@ try {
   assert.equal(await normalize(filterOption("series", "finished")), "已完结 3");
   await page.screenshot({ path: fileURLToPath(new URL("03-warm-filter-counts.png", output)), animations: "disabled" });
   await closeFilter();
+  assert.equal(await page.evaluate(() => window.__videoResponses), 0,
+    "filter counts must come from the snapshot, not from revalidation responses");
 
-  // 场景 B 收尾：后台仍重验全部 6 条（去重覆盖），快照保持完整。
-  await page.waitForFunction(n => new Set(window.__videoCalls).size === n, FAV_IDS.length, { timeout: 15000 });
+  // 场景 B 收尾：放行响应，后台重验须去重覆盖全部 6 条（两轮 hydration 共 12 个响应），快照保持完整。
+  await page.evaluate(() => window.__releaseVideoResponses());
+  await page.waitForFunction((n) => {
+    const ids = new Set(window.__videoCalls);
+    return ids.size === n && window.__videoResponses >= window.__videoCalls.length;
+  }, FAV_IDS.length, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.__videoResponses >= window.__videoCalls.length), true,
+    "every issued api_video call must settle after release");
   assertCoversFavorites(await videoCallIds(), "warm start background revalidation");
   await waitCards(6);
   assertCompactBucket(await readSnapshot(), "after background revalidation");
