@@ -11,7 +11,7 @@ import { exitApp } from "../shared/lib/appLifecycle";
 import { exitDocumentFullscreen, getFullscreenElement } from "../shared/lib/fullscreen";
 import { initMobileHaptics, triggerHaptic } from "../shared/lib/haptics";
 import Home from "../features/feed/Home";
-import { HomeNavIdleContext, type HomeNavIdle } from "../features/feed/fsIdle";
+import { DuoSeatedDeckContext, HomeNavIdleContext, type HomeNavIdle } from "../features/feed/fsIdle";
 import LoginModal from "../features/account/LoginModal";
 import { Empty, ToastHost } from "../shared/ui/ui";
 import { DesktopRail, DesktopTitleBar } from "./shell/DesktopChrome";
@@ -118,7 +118,8 @@ function TabBar({ swipe, homeIdle, duoEdge = "bottom" }: { swipe: TabSwipeBridge
   const searchItem = duoVertical ? allAvailable.find(item => item.key === "search") : undefined;
   const items = searchItem ? allAvailable.filter(item => item.key !== "search") : allAvailable;
   const tabKeys = items.map(item => item.key);
-  const index = Math.max(0, items.findIndex(item => item.key === tab));
+  const activeIndex = items.findIndex(item => item.key === tab);
+  const index = Math.max(0, activeIndex);
   const glassRef = useRef<HTMLDivElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
   const glowRef = useRef<HTMLSpanElement>(null);
@@ -310,7 +311,7 @@ function TabBar({ swipe, homeIdle, duoEdge = "bottom" }: { swipe: TabSwipeBridge
     e.stopPropagation();
   };
 
-  const previewIndex = dragState.active ? dragState.previewIndex : index;
+  const previewIndex = dragState.active ? dragState.previewIndex : activeIndex;
   const overVideo = tab === "home";
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const idlePhase = homeIdle && (keyboardFocus || dragState.active ? "visible" : homeIdle.phase);
@@ -627,6 +628,7 @@ function AppBody() {
   const mainRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
   const [homeNavIdle, setHomeNavIdle] = useState<HomeNavIdle | null>(null);
+  const [homeSeatedMounted, setHomeSeatedMounted] = useState(false);
   const [shortLandscape, setShortLandscape] = useState(false);
   const tabSwipePanesRef = useRef<Partial<Record<Tab, HTMLDivElement | null>>>({});
   const tabSwipePosRef = useRef(0);
@@ -775,7 +777,8 @@ function AppBody() {
 
   const pageActive = stack.length === 0 && !loginOpen;
   const duoSideNav = duo.active && duo.barEdge !== "bottom";
-  const bottomInset = fs || clean || locked || duoSideNav || (duo.pose === "inner-seated" && tab === "home") ? 0 : (shortLandscape ? 56 : 78);
+  const hideSeatedTabBar = duo.pose === "inner-seated" && tab === "home" && homeSeatedMounted;
+  const bottomInset = fs || clean || locked || duoSideNav || hideSeatedTabBar ? 0 : (shortLandscape ? 56 : 78);
   /* 栈页（从搜索/分类/我的进入的播放页、图文页）没有底栏，
      底部只让出安全区。之前多留了 20px，视频底边会露出一条
      「底栏」似的窄缝（底部的压暗渐变到不了屏幕最底）。 */
@@ -788,7 +791,9 @@ function AppBody() {
         {showDemoBanner && <DemoSourceBanner />}
         <div className="relative flex-1 min-h-0 overflow-hidden" style={showDemoBanner ? ({ "--sat": "0px" } as CSSProperties) : undefined}>
           <HomeNavIdleContext.Provider value={setHomeNavIdle}>
-            <MainTabs wide={wide} pageActive={pageActive} covered={stack.length > 0} bottomInset={bottomInset} swipe={tabSwipe} />
+            <DuoSeatedDeckContext.Provider value={setHomeSeatedMounted}>
+              <MainTabs wide={wide} pageActive={pageActive} covered={stack.length > 0} bottomInset={bottomInset} swipe={tabSwipe} />
+            </DuoSeatedDeckContext.Provider>
           </HomeNavIdleContext.Provider>
 
           {stack.map((p, i) => {
@@ -804,7 +809,7 @@ function AppBody() {
             );
           })}
 
-          {!fs && !clean && !locked && stack.length === 0 && !(duo.pose === "inner-seated" && tab === "home") &&
+          {!fs && !clean && !locked && stack.length === 0 && !hideSeatedTabBar &&
             <TabBar swipe={tabSwipe} duoEdge={duo.active ? duo.barEdge : "bottom"} homeIdle={pageActive && tab === "home" ? homeNavIdle : null} />}
         </div>
       </div>

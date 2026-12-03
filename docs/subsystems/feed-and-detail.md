@@ -73,8 +73,9 @@ Feed 负责列表播放页的条目位置、详情/帖子读取、标签门、�
    不向视频评论接口串写），选集使用当前 `detail.episodes`，
    详情面板显示作者/标签/相关推荐。桌面端停靠 `desktop-dock-panel`，移动端使用
    `Sheet`；面板本身不在 Feed 之外维护第二套详情缓存。
-9. 相关推荐只在 `panel === "detail"` 时调用 `api.related`，缓存键是
+9. 相关推荐只在 `panel === "detail"` 或 Duo 坐姿半折台切至「详情」tab（`seatedDetail`）时调用 `api.related`，缓存键是
    `` `${lineEpoch}:${curId}` ``。它不是首播前的预取，避免和视频地址争网络。
+   在 [`FeedItemChrome`](../../src/features/feed/FeedItemChrome.tsx) 中，非视频图文帖底部「图文详情」路由至 `"article"`（有视频时走 `"detail"`）；在 `inner-seated` 下 [`DuoSeatedDeck`](../../src/features/feed/DuoSeatedDeck.tsx) 承接 `"article"` tab 并同步消费 `requestedTab`（无视频时隐藏播控与进度条），其中的 `EpisodesPanel`、`CommentsPanel` 与 `ArticlePanel` 统一启用 `bare` 模式隐藏无效关闭钮（停靠侧栏与底部 `Sheet` 保留 `×`）；侧栏停靠时左侧舞台 `.feed-left-stage` 置 `--feed-sar: 0px` 避免舞台控件重复扣除 `--sar`。
 10. 动作使用 `actionContext = { accountScope, lineEpoch, id, ep, kind }`。
     请求返回后，`actionIsCurrent()` 再比较这五个字段；旧账号/旧线路/旧集数的结果
     不弹 toast、不更新视觉反馈。动作 pending key 也带 `accountScope`。
@@ -193,7 +194,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
 `test:smoke` 当前包含 `api-loading`、`channel-autoload-badges`、`storage-migration`、`line-selection`、
-`diagnostic-copy`、`ui-feedback`、`home-controls`、`account-sync` 与 `i18n`。账号切换期间批量取消收藏的
+`diagnostic-copy`、`ui-feedback`、`home-controls`、`duo-layout`、`account-sync` 与 `i18n`。账号切换期间批量取消收藏的
 fixture 位于 `scripts/test-account-sync-empty-state.mjs`；需要单独运行时可执行
 `node scripts/test-account-sync-empty-state.mjs`。浏览器 fixture 使用 mock Tauri IPC 且阻断外部请求，
 不能证明真实上游的正文结构或账号接口；真实接口变化需要另加网络隔离的 fixture 或手动验证。

@@ -58,8 +58,9 @@ export function EpisodesPanel({ episodes, current, onPick, onClose, bare = false
 }
 
 /* ================= 评论 ================= */
-export function CommentsPanel({ videoId, ep, total, kind = "video", onClose, onTotalChange }: {
+export function CommentsPanel({ videoId, ep, total, kind = "video", onClose, onTotalChange, bare = false }: {
   videoId: number; ep: number; total: number; kind?: "video" | "post"; onClose: () => void; onTotalChange?: (total: number) => void;
+  bare?: boolean;
 }) {
   const { user, setLoginOpen, toast, accountScope, lineEpoch, capabilities } = useStore();
   const [items, setItems] = useState<Comment[]>([]);
@@ -173,13 +174,15 @@ export function CommentsPanel({ videoId, ep, total, kind = "video", onClose, onT
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="shrink-0 flex items-center gap-2 px-4 py-2.5 min-h-[54px] border-b border-[var(--ios-edge)]">
-        <span className="text-[14px] font-bold text-on">{tr("评论")}</span>
-        <span className="text-[12px] text-mut">{fmt(Math.max(loadedTotal ?? total, items.length))}{kind === "video" ? tr(" · 第 {0} 集", ep) : tr(" 条")}</span>
-        <Button onClick={onClose} aria-label={tr("关闭")} className="ml-auto ios-icon-button">
-          <IClose size={15} />
-        </Button>
-      </div>
+      {!bare && (
+        <div className="shrink-0 flex items-center gap-2 px-4 py-2.5 min-h-[54px] border-b border-[var(--ios-edge)]">
+          <span className="text-[14px] font-bold text-on">{tr("评论")}</span>
+          <span className="text-[12px] text-mut">{fmt(Math.max(loadedTotal ?? total, items.length))}{kind === "video" ? tr(" · 第 {0} 集", ep) : tr(" 条")}</span>
+          <Button onClick={onClose} aria-label={tr("关闭")} className="ml-auto ios-icon-button">
+            <IClose size={15} />
+          </Button>
+        </div>
+      )}
 
       <div ref={scrollRef} className="flex-1 min-h-0 scroll-y px-4" aria-busy={loading} onScroll={checkNearBottom} data-testid="comments-scroll">
         {items.length ? items.map((c, idx) => (
@@ -237,8 +240,8 @@ export function CommentsPanel({ videoId, ep, total, kind = "video", onClose, onT
   );
 }
 /* ================= 图文正文 ================= */
-export function ArticlePanel({ title, html, cover, hot, onClose }: {
-  title: string; html: string; cover?: string; hot?: number; onClose: () => void;
+export function ArticlePanel({ title, html, cover, hot, onClose, bare = false }: {
+  title: string; html: string; cover?: string; hot?: number; onClose: () => void; bare?: boolean;
 }) {
   const { toast, strictSecurity, push, activeSource } = useStore();
   const safeHtml = useMemo(() => sanitizeHtml(html), [html, strictSecurity]);
@@ -254,13 +257,17 @@ export function ArticlePanel({ title, html, cover, hot, onClose }: {
   };
   return (
     <div className="flex flex-col h-full">
-      <div className="shrink-0 flex items-center gap-2 px-4 py-2 min-h-[52px]">
-        <span className="text-[14px] font-bold text-on">{tr("图文详情")}</span>
-        {hot ? <span className="text-[12px] text-mut">{tr("{0} 热度", fmt(hot))}</span> : null}
-        <Button onClick={onClose} aria-label={tr("关闭")} className="ml-auto ios-icon-button">
-          <IClose size={15} />
-        </Button>
-      </div>
+      {bare ? (
+        hot ? <div className="shrink-0 px-4 pt-3 text-[12px] text-mut">{tr("{0} 热度", fmt(hot))}</div> : null
+      ) : (
+        <div className="shrink-0 flex items-center gap-2 px-4 py-2 min-h-[52px]">
+          <span className="text-[14px] font-bold text-on">{tr("图文详情")}</span>
+          {hot ? <span className="text-[12px] text-mut">{tr("{0} 热度", fmt(hot))}</span> : null}
+          <Button onClick={onClose} aria-label={tr("关闭")} className="ml-auto ios-icon-button">
+            <IClose size={15} />
+          </Button>
+        </div>
+      )}
       <div className="flex-1 scroll-y px-4 pb-6">
         {cover && <Image src={imageCover(cover)} alt="" className="w-full rounded-(--r-md) mb-3 object-cover" />}
         <h2 className="text-[16px] font-bold text-on leading-snug">{title}</h2>

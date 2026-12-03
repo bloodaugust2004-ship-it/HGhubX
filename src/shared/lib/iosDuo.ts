@@ -132,13 +132,6 @@ export function resolveIosDuoLayout(enabled: boolean): IosDuoLayout {
   const segments = division === undefined ? readViewportSegments() : [];
   const posture = division === undefined ? readDevicePosture() : null;
 
-  let splitEdge: "left" | "right" | null = null;
-  if (native?.verticalBarEdge === "left" || native?.verticalBarEdge === "right") {
-    splitEdge = native.verticalBarEdge;
-  } else if (native?.screenW && native?.winW && native.winW < native.screenW * 0.72) {
-    splitEdge = (native.winX ?? 0) < native.screenW * 0.25 ? "left" : "right";
-  }
-
   // Real iOS 27 iPhone Duo places the system status bar vertically along one outer side edge
   // (asymmetric safe-area inset ~64–84pt on one side and ~0pt on the opposite side).
   // Standard slab iPhones have 0/0 in portrait and symmetric insets in landscape.
@@ -148,6 +141,19 @@ export function resolveIosDuoLayout(enabled: boolean): IosDuoLayout {
     natR >= 44 && natL <= 24 ? "right"
       : natL >= 44 && natR <= 24 ? "left"
         : null;
+
+  const hasSplitBounds = Boolean(native?.screenW && native?.winW && native.winW < native.screenW * 0.85);
+  let splitEdge: "left" | "right" | null = null;
+  if (native?.verticalBarEdge === "left" || native?.verticalBarEdge === "right") {
+    splitEdge = native.verticalBarEdge;
+  } else if (hasSplitBounds && native) {
+    if (typeof native.winX === "number" && Number.isFinite(native.winX)) {
+      const centerX = native.winX + (native.winW ?? w) / 2;
+      splitEdge = centerX < (native.screenW ?? w) / 2 ? "left" : "right";
+    } else {
+      splitEdge = inferredSideEdge;
+    }
+  }
   const sideEdge = splitEdge ?? inferredSideEdge;
 
   // Tier 1/2: Vertical fold segments -> Seated / Laptop flex mode (top video + bottom deck).
@@ -203,12 +209,12 @@ export function resolveIosDuoLayout(enabled: boolean): IosDuoLayout {
   }
 
   // Split View multitasking sub-window on inner display: outer-edge vertical controls.
-  if (splitEdge && native?.screenW && native?.winW && native.winW < native.screenW * 0.72) {
+  if (sideEdge && hasSplitBounds) {
     const isLand = w > h;
     return {
       active: true,
       pose: isLand ? "outer-land" : "outer-port",
-      barEdge: splitEdge,
+      barEdge: sideEdge,
       splitMode: "none",
       dockWidth: "0px",
       topStageHeight: "100%",

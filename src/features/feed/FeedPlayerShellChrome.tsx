@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { fmtTime } from "../../shared/api/api";
@@ -12,7 +12,7 @@ import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
 import { PanelSwipeArea } from "./PanelSwipeArea";
-import { DuoSeatedDeck } from "./DuoSeatedDeck";
+import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
 import {
@@ -80,6 +80,7 @@ type Props = {
   articleHtml: string;
   panel: FeedPanel;
   setPanel: Dispatch<SetStateAction<FeedPanel>>;
+  onSeatedDetailChange?: (open: boolean) => void;
   scrub: { pct: number; target: number } | null;
   barPct: number | null;
   onBarDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
@@ -106,7 +107,7 @@ export function FeedPlayerShellChrome({
   paused, duration, rate, setRate, effRate, gestureCue, lockedRate, onUnlockSpeed,
   muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, portraitFit, setPortraitFit,
   playKey, curId, curEp, kind, meta, likeCount, collectCount, episodes, related,
-  follows, followPending, post, articleHtml, panel, setPanel,
+  follows, followPending, post, articleHtml, panel, setPanel, onSeatedDetailChange,
   scrub, barPct, onBarDown, onBarMove, onBarUp,
   pickEp, desktopNext, onNext, togglePip, lockControls, toggleFull, exitFs,
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast,
@@ -133,6 +134,16 @@ export function FeedPlayerShellChrome({
     return () => window.clearTimeout(timeout);
   }, [active, dockScope, duoSideDockCapable, openDockPanel]);
   const duoSeatedActive = !isDesktop && !fs && active && duo.splitMode === "seated";
+  const [seatedTab, setSeatedTab] = useState<SeatedTab>("episodes");
+  const seatedDetailOpen = duoSeatedActive && seatedTab === "detail";
+  useEffect(() => {
+    onSeatedDetailChange?.(seatedDetailOpen);
+    return () => onSeatedDetailChange?.(false);
+  }, [seatedDetailOpen, onSeatedDetailChange]);
+  const canArticle = kind === "post" && !post?.video_url;
+  const hasMedia = kind === "video" || !!post?.video_url;
+  const requestedSeatedTab: SeatedTab | null = panel && panel !== "more" ? panel : null;
+  const clearPanel = useCallback(() => setPanel(null), [setPanel]);
   useLayoutEffect(() => {
     if (!duoDockedPanelOpen) return undefined;
     return registerOverlayBack(() => {
@@ -374,9 +385,15 @@ export function FeedPlayerShellChrome({
               onBarDown={onBarDown} onBarMove={onBarMove} onBarUp={onBarUp}
               canEpisodes={kind === "video" && capabilities.detail.episodes}
               canComments={capabilities.detail.comments}
+              canArticle={canArticle}
+              hasMedia={hasMedia}
+              requestedTab={requestedSeatedTab}
+              onRequestConsumed={clearPanel}
+              onTabChange={setSeatedTab}
               renderDetail={() => detailBody()}
-              renderEpisodes={() => <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />}
-              renderComments={() => <CommentsPanel videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />}
+              renderEpisodes={() => <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={clearPanel} />}
+              renderComments={() => <CommentsPanel bare videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={clearPanel} />}
+              renderArticle={() => <ArticlePanel bare title={meta.title} html={articleHtml} cover={meta.cover} hot={post?.hot} onClose={clearPanel} />}
             />
           )}
 

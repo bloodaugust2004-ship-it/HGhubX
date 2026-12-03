@@ -21,6 +21,7 @@
     "test:favorite-status": "node scripts/test-favorite-status-counts.mjs",
     "test:haptic-tap": "node scripts/test-haptic-tap.mjs",
     "test:home-controls": "node tests/test-home-controls.mjs",
+    "test:duo-layout": "node scripts/test-duo-layout.mjs",
     "test:post-flicker": "node scripts/test-post-flicker.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "test:i18n": "node scripts/test-i18n.mjs",

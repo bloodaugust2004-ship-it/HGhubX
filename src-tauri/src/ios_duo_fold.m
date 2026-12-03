@@ -24,11 +24,13 @@ API_AVAILABLE(ios(27.1))
 }
 
 - (void)publishFold:(BOOL)refresh {
+    NSArray<UIViewReservedRegion *> *regions =
+        [self reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind];
     if (!self.window || CGRectIsEmpty(self.bounds)) return;
 
     CGRect bounds = self.bounds;
     CGRect fold = CGRectNull;
-    for (UIViewReservedRegion *region in [self reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind]) {
+    for (UIViewReservedRegion *region in regions) {
         CGRect inside = CGRectIntersection(bounds, region.frame);
         if (CGRectIsEmpty(inside)) continue;
         BOOL horizontal = CGRectGetWidth(region.frame) > CGRectGetHeight(region.frame);
