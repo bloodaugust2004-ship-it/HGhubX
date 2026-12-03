@@ -52,7 +52,7 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    `viewport-fit=cover` 提交前的 47+34pt 空白带；运行期窗口尺寸或朝向变化（`nudge_frame = false`
    且 `frame != target_frame`）时单次直设 `view.setFrame(target_frame)`，不再执行 `-1pt` 缩高再恢复的二次布局，防止旋转或折叠切换瞬时撕裂；同时把窗口尺寸、非对称 `safeAreaInsets` 与（iOS 27+
    经 `respondsToSelector:` 探测的）`verticalBarEdge` 同步给 `window.__HG_IOS_DUO__`，`request_orientation` 横屏请求掩码为 `UIInterfaceOrientationMaskLandscape`（`24`）。在 iOS 端由 [`iosDuo.ts`](../../src/shared/lib/iosDuo.ts) 先排除 iPad（含使用桌面网站标识的 iPad），再按原生窗口几何、`viewport.segments` 与屏幕比例识别 iPhone Duo。iPad 全屏或窄分屏均使用常规布局。
-   前端在尺寸变化时防抖调 `sync_ios_layout` 重同步边界。Duo 外屏竖屏／横屏、内屏展开与分屏时，悬浮玻璃导航居中嵌入对应侧边安全带（纯图标竖胶囊＋独立搜索圆钮，满屏铺底且不与 `--sar` 二次缩进），播放页点赞／收藏／评论／更多列同步嵌入该侧边安全带并置于竖向胶囊上方（内屏横屏同样保留数值计数与透明风格，外屏横屏维持 36px 紧凑图标）、锁屏／解锁按钮互换至原视频画布内侧锚点，内屏竖屏无侧边状态栏时回归底部横栏；Android `MainActivity` 通过 `__HG_ANDROID__.setOrientation` / `setImmersive` 与 `onConfigurationChanged` 同步系统方向、沉浸栏与安全区。
+   前端在尺寸变化时防抖调 `sync_ios_layout` 重同步边界；`useIosDuoLayout` 在订阅与事件阶段同步快照而不于渲染期改写单例状态，`useIosDuoRootSync` 仅跟踪并清理 Duo 自写 `--native-sa*`，避免在非 Duo 或未激活态误删 Android 注入的系统安全区变量。Duo 外屏竖屏／横屏、内屏展开与分屏时，悬浮玻璃导航居中嵌入对应侧边安全带（纯图标竖胶囊＋独立搜索圆钮，满屏铺底且不与 `--sar` 二次缩进），播放页点赞／收藏／评论／更多列同步嵌入该侧边安全带并置于竖向胶囊上方（内屏横屏同样保留数值计数与透明风格，外屏横屏维持 36px 紧凑图标）、锁屏／解锁按钮互换至原视频画布内侧锚点，内屏竖屏无侧边状态栏时回归底部横栏；Android `MainActivity` 通过 `__HG_ANDROID__.setOrientation` / `setImmersive` 与 `onConfigurationChanged` 同步系统方向、沉浸栏与安全区。
    iOS 27.1 起，[`ios_duo_fold.m`](../../src-tauri/src/ios_duo_fold.m) 用贴合 WKWebView 的透明观察视图在约束更新时读取 UIKit 的活动折痕区域。
    只把横贯当前视口的折痕及两侧边界传给前端，窗口尺寸不变也能更新。完全展开时清空原生折痕；
    无原生支持时沿用 WebKit 的视口分段与原有尺寸判断。
@@ -155,7 +155,7 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    `TvAppBridge`，在 UI 线程执行 `moveTaskToBack(true)`），仅在非 Android 或无桥接时回退
    `plugin:app|exit`；由此避免 Tauri `AppPlugin.exit` 调 `activity.finishAffinity()` 后，旧
    `MainActivity` 延迟 `onDestroy()` 结束 `tao` 事件循环并触发 `std::process::exit(0)`，把用户紧接着
-   重新点开的新前台 `MainActivity` 一并杀掉。
+   重新点开的新前台 `MainActivity` 一并杀掉。标准版 `AppBridge.setOrientation(false)` 在切回竖屏时通过 `OrientationEventListener` 等待满 `450ms` 且物理朝向回到竖直竖屏（`orientation <= 35 || orientation >= 325`）或平放／未知朝向（`ORIENTATION_UNKNOWN`）后恢复 `SCREEN_ORIENTATION_UNSPECIFIED`（无法探测传感器时退回 450ms 延时，旧 token 计时器与监听不干扰新会话，并于 `setOrientation(true)`、待竖屏态 `onStop()` 及 `onDestroy()` 清理监听并避免离场锁死方向）；[`scripts/patch-android-splash.mjs`](../../scripts/patch-android-splash.mjs) 的 `previousPatchedHashes` 同步保留既有版本的真实求值模板摘要以便无损升级。
 6. 老 WebView（Chromium 66 车机/电视、旧 iOS WKWebView）启动支持分三层：
    `index.html` 内嵌 ES5 启动看门狗（模块图之外的 error/unhandledrejection 监听 +
    15s 超时，失败渲染可复制诊断的 `#hg-startup-error` 面板）；`src/legacyRuntime.ts`
@@ -258,6 +258,7 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 pnpm build
 node scripts/test-ios-native-media.mjs
+node scripts/test-mobile-orientation.mjs
 ```
 
 单元测试覆盖 macOS 红绿灯居中、Apple 代理匹配、Linux 响应头/HEAD、iOS 请求校验和媒体
