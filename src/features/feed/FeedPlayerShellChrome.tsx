@@ -15,6 +15,8 @@ import { PanelSwipeArea } from "./PanelSwipeArea";
 import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
+import PlaybackWheelOverlay from "./PlaybackWheelOverlay";
+import type { WheelDisplay } from "./usePlaybackWheelGesture";
 import {
   IBack, IBoltF, IClose, ICompress, IList, IPauseF, IPlayF, ISearch,
 } from "../../shared/ui/icons";
@@ -53,6 +55,7 @@ type Props = {
   setRate: Dispatch<SetStateAction<number>>;
   effRate: number;
   gestureCue: MobileGestureCue | null;
+  wheelDisplay?: WheelDisplay | null;
   lockedRate: number;
   onUnlockSpeed: () => void;
   muted: boolean;
@@ -89,7 +92,6 @@ type Props = {
   pickEp: (ep: number) => void;
   desktopNext: { disabled: boolean; title: string };
   onNext: () => void;
-  togglePip: () => Promise<void>;
   lockControls: () => void;
   toggleFull: () => void;
   exitFs: () => void;
@@ -104,15 +106,18 @@ type Props = {
 export function FeedPlayerShellChrome({
   videoRef, barRef, playbackClock,
   isDesktop, active, fs, idle, rotated, vpLandscape, theater, setTheater, fullscreen, controlsLocked,
-  paused, duration, rate, setRate, effRate, gestureCue, lockedRate, onUnlockSpeed,
+  paused, duration, rate, setRate, effRate, gestureCue, wheelDisplay, lockedRate, onUnlockSpeed,
   muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, portraitFit, setPortraitFit,
   playKey, curId, curEp, kind, meta, likeCount, collectCount, episodes, related,
   follows, followPending, post, articleHtml, panel, setPanel, onSeatedDetailChange,
   scrub, barPct, onBarDown, onBarMove, onBarUp,
-  pickEp, desktopNext, onNext, togglePip, lockControls, toggleFull, exitFs,
+  pickEp, desktopNext, onNext, lockControls, toggleFull, exitFs,
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast,
 }: Omit<Props, "clean">) {
-  const { capabilities, lineEpoch, platform } = useStore();
+  const { capabilities, lineEpoch, platform, hiddenPlaybackButtons, playbackWheelTransparency } = useStore();
+  const customizableChrome = platform === "android" && !isDesktop;
+  const isHidden = (button: string) => customizableChrome
+    && hiddenPlaybackButtons.includes(button as typeof hiddenPlaybackButtons[number]);
   const duo = useIosDuoLayout(!isDesktop && platform === "ios");
   const duoSideDockCapable = !isDesktop && !fs && (duo.splitMode === "side-third" || duo.splitMode === "side-half");
   const openDockPanel = duoSideDockCapable && active && panel !== "more" ? panel : null;
@@ -199,7 +204,6 @@ export function FeedPlayerShellChrome({
           onRate={(r) => { setRate(r); videoRef.current?.rate(r); }}
           onMute={() => setMuted((m) => !m)}
           onVolume={(v) => setVolume(v)}
-          onPip={togglePip}
           onLock={lockControls}
           onTheater={() => setTheater((v) => !v)}
           onFullscreen={toggleFull}
@@ -207,8 +211,10 @@ export function FeedPlayerShellChrome({
         />
       )}
 
-      {!isDesktop && active && !controlsLocked &&
-        <MobileGestureFeedback cue={gestureCue} lockedRate={lockedRate} onUnlock={onUnlockSpeed} />}
+      {!isDesktop && active && !controlsLocked && (!wheelDisplay || wheelDisplay.speedCue) &&
+        <MobileGestureFeedback cue={wheelDisplay?.speedCue ?? gestureCue} lockedRate={lockedRate} onUnlock={onUnlockSpeed} />}
+      {active && !controlsLocked && wheelDisplay && !wheelDisplay.speedCue &&
+        <PlaybackWheelOverlay {...wheelDisplay} transparency={playbackWheelTransparency} />}
 
       {/* 移动端全屏顶部/底部柔光渐变底衬（无 backdrop-filter，保证亮画面控件清晰且不闪烁） */}
       {!isDesktop && fs && !idle && (
@@ -294,13 +300,13 @@ export function FeedPlayerShellChrome({
             </Button>
             <PlaybackTime clock={playbackClock} duration={duration} padMinutes className="mobile-fs-time shrink-0 text-[12px] font-semibold hg-ink-2 tabular-nums" />
             <div className="ml-auto flex items-center gap-2 shrink-0">
-              {kind === "video" && capabilities.detail.episodes && episodes.length > 1 && (
+              {kind === "video" && capabilities.detail.episodes && episodes.length > 1 && !isHidden("episodePicker") && (
                 <Button onClick={() => setPanel("episodes")} aria-label={tr("选集")}
                   className="mobile-fs-pill hg-chip shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[12.5px] font-semibold hg-ink-2 pressable">
                   <IList size={15} /><span>{tr("选集")}</span>
                 </Button>
               )}
-              <Button
+              {!isHidden("rate") && <Button
                 aria-label={tr("切换倍速，当前 {0} 倍", effRate)}
                 onClick={() => {
                   onUnlockSpeed();
@@ -310,11 +316,11 @@ export function FeedPlayerShellChrome({
                 }}
                 className={`mobile-fs-pill shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
                 <IBoltF size={12} />{effRate}x
-              </Button>
-              <Button onClick={exitFs} aria-label={tr("退出全屏")}
+              </Button>}
+              {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("退出全屏")}
                 className="mobile-fs-exit mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
                 <ICompress size={17} />
-              </Button>
+              </Button>}
             </div>
           </div>
         </>

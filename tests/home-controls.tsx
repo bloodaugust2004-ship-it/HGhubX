@@ -112,7 +112,7 @@ function Probe() {
       likeCount={120} collectCount={36} episodes={meta.episodes} related={[]}
       follows={[]} followPending={false} articleHtml="" panel={null} setPanel={setPanel}
       scrub={null} barPct={null} onBarDown={() => {}} onBarMove={() => {}} onBarUp={() => {}}
-      pickEp={() => {}} desktopNext={{ disabled: true, title: "下一部 ↓" }} onNext={() => {}} togglePip={async () => {}} lockControls={() => {}}
+      pickEp={() => {}} desktopNext={{ disabled: true, title: "下一部 ↓" }} onNext={() => {}} lockControls={() => {}}
       toggleFull={() => {}} exitFs={() => setFsPreview(false)}
       onFollow={async () => {}} openTag={() => {}} openTagMenu={openTagMenu} closePanels={() => {}} pushPage={() => {}} toast={() => {}}
     />}

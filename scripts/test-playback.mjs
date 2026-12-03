@@ -290,7 +290,7 @@ async function gestureChecks(page) {
     surface.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 92, pointerType: 'touch', button: 0, clientX: bounds.x + 220, clientY: bounds.y + 220 }));
   });
   await page.waitForFunction(() => !document.querySelector('[data-seek-bar]')?.dataset.scrubbing);
-  // 用真实触摸在同一次长按中先下移，再跨到屏幕右上方；不需要对准提示。
+  // 用真实触摸长按打开轮盘，拖入左上倍速区，再跨到屏幕右上方锁定，不需要对准提示。
   await centerPlay.click();
   await page.waitForFunction(() => !document.querySelector("video").paused);
   const surface = page.locator('[data-mobile-hold-target]').first();
@@ -299,11 +299,13 @@ async function gestureChecks(page) {
   const viewport = page.viewportSize();
   assert(viewport, "The gesture fixture must have a viewport");
   const holdPoint = { x: holdBox.x + holdBox.width * .25, y: holdBox.y + holdBox.height * .48 };
+  const speedSector = point => ({ x: point.x - 36, y: point.y - 36 });
+  const speedPoint = speedSector(holdPoint);
   const downPoint = { ...holdPoint, y: viewport.height * .65 };
   const upperRight = { x: viewport.width * .87, y: viewport.height * .25 };
   const upperLeft = { x: viewport.width * .12, y: viewport.height * .22 };
-  const slidePoint = { x: holdPoint.x + 48, y: holdPoint.y + 36 };
-  const reversePoint = { ...slidePoint, x: holdPoint.x + 18 };
+  const slidePoint = { x: downPoint.x + 64, y: downPoint.y + 24 };
+  const reversePoint = { ...slidePoint, x: slidePoint.x - 30 };
   const initialVideo = await video.elementHandle();
   const getScrollTop = () => surface.evaluate(el => el.closest("section").parentElement.scrollTop);
   const scrollTop = await getScrollTop();
@@ -313,15 +315,22 @@ async function gestureChecks(page) {
     touchPoints: point ? [{ x: Math.round(point.x), y: Math.round(point.y), id: 0 }] : [],
   });
   const lockedHudTop = {};
+  const dial = page.locator('.playback-wheel-dial');
+  const target = page.locator('[data-speed-lock-target]');
   let touching = false;
   try {
     await touch("touchStart", holdPoint);
     touching = true;
-    await page.waitForFunction(() => document.querySelector("video")?.playbackRate === 2);
-    const target = page.locator('[data-speed-lock-target]');
-    assert.equal(await target.getAttribute("data-armed"), "false", "A stationary hold must not arm the lock");
+    await dial.waitFor({ state: "visible" });
+    assert.equal(await video.evaluate(el => el.playbackRate), 1, "A stationary hold opens the wheel without speeding up");
+    await touch("touchMove", speedPoint);
+    assert.equal(await target.getAttribute("data-armed", { timeout: 3000 }), "false", "Entering the speed sector must show the swipe-up cue without arming the lock");
     await touch("touchMove", downPoint);
     assert.equal(await target.getAttribute("data-armed"), "false", "Moving down must keep the hold unlocked");
+    await touch("touchMove", slidePoint);
+    await page.waitForFunction(() => document.querySelector("video")?.playbackRate === 1.5);
+    await touch("touchMove", reversePoint);
+    await page.waitForFunction(() => document.querySelector("video")?.playbackRate === 1.25);
     await touch("touchMove", upperRight);
     await page.locator('[data-speed-lock-target][data-armed="true"]').waitFor({ state: "visible", timeout: 3000 });
     assert.equal(await initialVideo.evaluate(el => el === document.querySelector("video")), true,
@@ -329,20 +338,21 @@ async function gestureChecks(page) {
     assert.ok(Math.abs(await getScrollTop() - scrollTop) <= 1, "A speed-lock drag must not scroll the feed");
     await touch("touchMove", holdPoint);
     await page.locator('[data-speed-lock-target][data-armed="false"]').waitFor({ state: "visible" });
-    await touch("touchMove", slidePoint);
-    await page.waitForFunction(() => document.querySelector("video")?.playbackRate === 2.5);
-    await touch("touchMove", reversePoint);
-    await page.waitForFunction(() => document.querySelector("video")?.playbackRate === 2);
+    assert.equal(await video.evaluate(el => el.playbackRate), 1.25, "Retreating from the lock zone must not switch speed detents");
     await touch("touchEnd");
     touching = false;
     await page.waitForFunction(() => document.querySelector("video")?.playbackRate === 1);
+    assert.equal(await page.locator('[data-speed-lock-active]').count(), 0, "Releasing after retreat must leave the rate unlocked");
 
-    // 从上方起手不自动锁，先横滑调速，再短距离上移，松手固定当前档位。
+    // 在锁定区内进入倍速区也不自动锁，先横滑调速，再短距离上移，松手固定当前档位。
     await touch("touchStart", upperLeft);
     touching = true;
-    await page.waitForFunction(() => document.querySelector("video")?.playbackRate === 2);
-    assert.equal(await target.getAttribute("data-armed"), "false", "Starting inside the upper zone must not arm a stationary hold");
-    const tuneInside = { ...upperLeft, x: upperLeft.x + 36 };
+    await dial.waitFor({ state: "visible" });
+    const upperSpeedPoint = speedSector(upperLeft);
+    await touch("touchMove", upperSpeedPoint);
+    assert.equal(await target.getAttribute("data-armed"), "false", "Entering the speed sector inside the upper zone must not lock without a further swipe");
+    await touch("touchMove", { ...upperSpeedPoint, x: upperSpeedPoint.x + 20 });
+    const tuneInside = { ...upperSpeedPoint, x: upperSpeedPoint.x + 136 };
     await touch("touchMove", tuneInside);
     await page.waitForFunction(() => document.querySelector("video")?.playbackRate === 2.5);
     await touch("touchMove", { ...tuneInside, y: tuneInside.y - 16 });
