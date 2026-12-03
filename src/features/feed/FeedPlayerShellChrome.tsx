@@ -91,7 +91,6 @@ type Props = {
   pickEp: (ep: number) => void;
   desktopNext: { disabled: boolean; title: string };
   onNext: () => void;
-  togglePip: () => Promise<void>;
   lockControls: () => void;
   toggleFull: () => void;
   exitFs: () => void;
@@ -111,7 +110,7 @@ export function FeedPlayerShellChrome({
   playKey, curId, curEp, kind, meta, likeCount, collectCount, episodes, related,
   follows, followPending, post, articleHtml, panel, setPanel,
   scrub, barPct, onBarDown, onBarMove, onBarUp,
-  pickEp, desktopNext, onNext, togglePip, lockControls, toggleFull, exitFs,
+  pickEp, desktopNext, onNext, lockControls, toggleFull, exitFs,
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast,
 }: Omit<Props, "clean">) {
   const { capabilities, lineEpoch, platform, hiddenPlaybackButtons, playbackWheelTransparency } = useStore();
@@ -194,7 +193,6 @@ export function FeedPlayerShellChrome({
           onRate={(r) => { setRate(r); videoRef.current?.rate(r); }}
           onMute={() => setMuted((m) => !m)}
           onVolume={(v) => setVolume(v)}
-          onPip={togglePip}
           onLock={lockControls}
           onTheater={() => setTheater((v) => !v)}
           onFullscreen={toggleFull}

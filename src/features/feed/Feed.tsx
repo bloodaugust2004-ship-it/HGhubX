@@ -339,7 +339,7 @@ export default function Feed({
 
   const {
     liked, collected, likePending, collectPending, followPending, heartBurst,
-    likeCount, collectCount, onLike, onFav, onFollow, togglePip,
+    likeCount, collectCount, onLike, onFav, onFollow,
   } = useFeedActions({
     videoRef, mounted, actionContext, accountScope, lineEpoch: store.lineEpoch,
     curId, curEp, kind, meta, detail, posts, user, follows: store.follows,
@@ -737,7 +737,7 @@ export default function Feed({
           episodes={episodes} related={related} follows={store.follows} followPending={followPending}
           post={post} articleHtml={articleHtml} panel={panel} setPanel={setPanel}
           scrub={scrub} barPct={barPct} onBarDown={onBarDown} onBarMove={onBarMove} onBarUp={onBarUp}
-          pickEp={pickEp} desktopNext={desktopNext} onNext={() => stepDir(1)} togglePip={togglePip} lockControls={lockControls} toggleFull={toggleFull} exitFs={exitFs}
+          pickEp={pickEp} desktopNext={desktopNext} onNext={() => stepDir(1)} lockControls={lockControls} toggleFull={toggleFull} exitFs={exitFs}
           onFollow={onFollow} openTag={openTag} openTagMenu={openTagMenu} closePanels={closePanels} pushPage={store.push} toast={toast}
         />
       </div>
