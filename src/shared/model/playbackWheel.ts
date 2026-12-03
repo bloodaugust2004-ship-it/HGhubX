@@ -257,14 +257,19 @@ export function resizeWheelBoundary(slots: readonly WheelSlot[], slotIndex: numb
   }
 
   const angles = sectors.map((sector, index) => index === position ? target : redistributed.get(sector.index) ?? MIN_WHEEL_SECTOR_ANGLE);
-  const circleStart = sectors[0].start;
+  // Anchor the reconstruction at the dragged region's start so its end edge
+  // (the visible handle) moves exactly with the finger; the compensation is
+  // absorbed by every other region's shared edges instead.
+  const circleStart = selected.start;
   let cursor = circleStart;
   const settings = new Map<number, { weight: number; boundary: WheelBoundary }>();
-  sectors.forEach((sector, index) => {
-    const end = index === sectors.length - 1 ? circleStart + 360 : cursor + angles[index];
+  for (let step = 0; step < sectors.length; step++) {
+    const index = (position + step) % sectors.length;
+    const sector = sectors[index];
+    const end = step === sectors.length - 1 ? circleStart + 360 : cursor + angles[index];
     const next = sectors[(index + 1) % sectors.length].index;
     settings.set(sector.index, { weight: angles[index], boundary: { next, end: wrapAngle(end) } });
     cursor = end;
-  });
+  }
   return slots.map((slot, index) => ({ ...slot, ...settings.get(index) }));
 }
