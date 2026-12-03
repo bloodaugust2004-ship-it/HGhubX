@@ -1,7 +1,6 @@
 export const HOLD_DELAY_MS = 280;
 export const DOUBLE_TAP_MS = 230;
 export const TAP_JUMP_SECS = 10;
-export const HOLD_SPEED_STEPS = [1.5, 2, 2.5, 3] as const;
 const HOLD_SPEED_NOTCH_PX = 28;
 const SPEED_REVERSAL_SLOP_PX = 6;
 const LOCK_APPROACH_PX = 22;
@@ -13,7 +12,7 @@ export const SIDE_ZONE_FRACTION = 0.30;
 export type GestureZone = "left" | "center" | "right";
 export type MobileGestureCue =
   | { kind: "jump"; zone: "left" | "right"; seconds: number }
-  | { kind: "fast"; rate: number; armed: boolean };
+  | { kind: "fast"; rate: number; armed: boolean; canDecrease: boolean; canIncrease: boolean };
 export type SpeedHold = {
   step: number;
   anchorX: number;
@@ -49,9 +48,9 @@ export function clampGestureSeek(time: number, duration: number) {
   return Math.max(0, Math.min(duration - 0.4, time));
 }
 
-export function startSpeedHold(point: HoldPoint, baseRate: number): SpeedHold {
+export function startSpeedHold(point: HoldPoint, step: number): SpeedHold {
   return {
-    step: baseRate >= 2 ? 2 : 1,
+    step,
     anchorX: point.x,
     extremeX: point.x,
     direction: 0,
@@ -63,9 +62,9 @@ export function startSpeedHold(point: HoldPoint, baseRate: number): SpeedHold {
   };
 }
 
-export type SpeedDetent = Pick<SpeedHold, "step" | "anchorX" | "extremeX" | "direction">;
+type SpeedDetent = Pick<SpeedHold, "step" | "anchorX" | "extremeX" | "direction">;
 
-export function trackSpeedDetent(hold: SpeedDetent, x: number, maxStep = HOLD_SPEED_STEPS.length - 1): SpeedDetent {
+function trackSpeedDetent(hold: SpeedDetent, x: number, maxStep: number): SpeedDetent {
   let { anchorX, extremeX, direction } = hold;
   const fromExtreme = x - extremeX;
   // Small jitter keeps the current direction; a real turn counts from the peak, not the old detent.
@@ -80,7 +79,7 @@ export function trackSpeedDetent(hold: SpeedDetent, x: number, maxStep = HOLD_SP
   return { step, anchorX: atEnd ? extremeX : anchorX + (step - hold.step) * HOLD_SPEED_NOTCH_PX, extremeX, direction };
 }
 
-export function moveSpeedHold(hold: SpeedHold, point: HoldPoint): SpeedHold {
+export function moveSpeedHold(hold: SpeedHold, point: HoldPoint, maxStep: number, canTune: boolean): SpeedHold {
   const boundary = point.height * LOCK_ZONE_FRACTION;
   const inUpperZone = point.width > 0 && point.height > 0 && point.x >= 0 && point.x <= point.width
     && point.y >= 0 && point.y <= boundary;
@@ -103,7 +102,7 @@ export function moveSpeedHold(hold: SpeedHold, point: HoldPoint): SpeedHold {
   // A retreat cancels the lock and starts a fresh horizontal move.
   const tuning = hold.approachingLock
     ? { step: hold.step, anchorX: point.x, extremeX: point.x, direction: 0 as const }
-    : trackSpeedDetent(hold, point.x);
+    : canTune ? trackSpeedDetent(hold, point.x, maxStep) : hold;
   const steer = hold.approachingLock || (Math.abs(dx) >= 12 && (rise <= 0 || Math.abs(dx) >= rise * .84));
   if (!steer && lowPoint === hold.lowPoint && tuning.step === hold.step && tuning.anchorX === hold.anchorX
     && tuning.extremeX === hold.extremeX && tuning.direction === hold.direction) return hold;

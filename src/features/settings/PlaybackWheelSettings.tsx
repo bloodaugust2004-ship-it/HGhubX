@@ -2,7 +2,7 @@ import { useId, useRef, useState, type CSSProperties, type PointerEvent } from "
 import { N_, tr } from "../../shared/i18n";
 import { getHapticLevel, triggerHaptic } from "../../shared/lib/haptics";
 import {
-  DEFAULT_WHEEL_SLOTS, WHEEL_ACTIONS, PURE_HOLD_SPEED_SLOTS, resetWheelWidths, resizeWheelBoundary,
+  DEFAULT_WHEEL_SLOTS, WHEEL_ACTIONS, resetWheelWidths, resizeWheelBoundary,
   wheelBoundaryBounds, wheelSectors, wheelSlotAngle, type WheelSector, type WheelSlot,
 } from "../../shared/model/playbackWheel";
 import {
@@ -53,25 +53,16 @@ function WheelPreview({ slots, sectors, index, transparency, canResize, onSelect
     if (drag.current?.pointer === event.pointerId) drag.current = null;
   };
 
-  const isPureHold = sectors.length === 0;
-
   return <div className="ios-wheel-settings-preview">
     <div className="ios-wheel-settings-dial" ref={dial} role="group" aria-label={tr("轮盘动作")}>
       <PlaybackWheelDial sectors={sectors} selectedIndex={index} transparency={transparency} onSelect={onSelect}
         activeBoundaryAngle={boundaryAngle}
-        center={
-          isPureHold ? (
-            <>
-              <strong>{tr("纯长按倍速")}</strong>
-              <span>{tr("无圆盘周边")}</span>
-            </>
-          ) : !selected ? (
-            <>
-              <strong>{tr("分区 {0}", String(index + 1))}</strong>
-              <span>{tr("留空")}</span>
-            </>
-          ) : undefined
-        }
+        center={!selected ? (
+          <>
+            <strong>{tr("分区 {0}", String(index + 1))}</strong>
+            <span>{tr("留空")}</span>
+          </>
+        ) : undefined}
         decorations={
           <>
             {slots.map((slot, slotIndex) => {
@@ -249,11 +240,7 @@ export default function PlaybackWheelSettings() {
           </div>
         </div>
 
-        {/* 快捷模式操作 */}
         <footer className="ios-wheel-settings-footer">
-          <Button variant="secondary" onClick={() => setDraft(PURE_HOLD_SPEED_SLOTS.map(item => ({ ...item })))}>
-            {tr("设为纯长按倍速")}
-          </Button>
           <Button variant="secondary" disabled={sectors.length < 2} onClick={() => setDraft(resetWheelWidths)}>
             {tr("恢复等分")}
           </Button>

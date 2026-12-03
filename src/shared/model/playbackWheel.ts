@@ -17,7 +17,6 @@ export const WHEEL_ACTIONS = [
   { id: "rate", label: N_("倍速区"), group: speed },
   { id: "rateDown", label: N_("降低倍速"), group: speed },
   { id: "rateUp", label: N_("提高倍速"), group: speed },
-  { id: "holdRate", label: N_("临时倍速"), group: speed },
   { id: "episode", label: N_("切集区"), group: episodes },
   { id: "episodePrev", label: N_("上一集"), group: episodes },
   { id: "episodeNext", label: N_("下一集"), group: episodes },
@@ -91,7 +90,8 @@ export function normalizePlaybackWheel(value: unknown): WheelSlot[] {
   return DEFAULT_WHEEL_SLOTS.map((fallback, index) => {
     const saved: unknown = Array.isArray(value) ? value[index] : undefined;
     if (!saved || typeof saved !== "object") return { ...fallback };
-    const { action, weight, boundary: rawBoundary } = saved as { action?: unknown; weight?: unknown; boundary?: unknown };
+    const { action: savedAction, weight, boundary: rawBoundary } = saved as { action?: unknown; weight?: unknown; boundary?: unknown };
+    const action = savedAction === "holdRate" ? "rate" : savedAction;
     if (action === "lockRate" || action === "unlockRate" || action === "pip") return { action: null, weight: validWeight(weight) };
     if (action !== null && (typeof action !== "string" || !actionIds.has(action))) return { ...fallback };
     const boundary = action === null ? undefined : normalizeWheelBoundary(rawBoundary);
@@ -198,5 +198,3 @@ export function resizeWheelBoundary(slots: readonly WheelSlot[], slotIndex: numb
   }));
   return slots.map((slot, index) => ({ ...slot, ...settings.get(index) }));
 }
-
-export const PURE_HOLD_SPEED_SLOTS: WheelSlot[] = Array.from({ length: 8 }, () => ({ action: null, weight: 1 }));

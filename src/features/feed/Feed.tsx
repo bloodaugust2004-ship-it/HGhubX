@@ -347,17 +347,14 @@ export default function Feed({
   });
 
   const {
-    zoom, setZoom, holdSpeed, lockedRate, cue, unlockSpeed, wheelDisplay, lockControls,
+    zoom, setZoom, holdSpeed, lockedRate, cue, unlockSpeed, wheelEnabled, wheelDisplay, lockControls,
     scrub, barRef, barPct, onDown, onMove, onUp, onBarDown, onBarMove, onBarUp,
   } = useFeedTouchGestures({
     videoRef, pinchRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, rate,
     rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
     episodesLength: episodes.length, go, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
-    useLegacyHold: !isDesktop,
     wheelOptions: !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
-      slots: (rotated || (fs && landscapeVideo) || (typeof window !== "undefined" && window.innerWidth > window.innerHeight))
-        ? store.playbackWheelLandscape
-        : store.playbackWheel,
+      slots: vpLandscape || (fs && landscapeVideo) ? store.playbackWheelLandscape : store.playbackWheel,
       haptics: store.playbackWheelHaptics, setVolume, setRate, episode: curEp, episodes, pickEpisode: ep => pickEp(ep), shortcuts: {
         playPause: togglePlayback, mute: () => setMuted(value => !value), like: onLike, favorite: onFav,
         comments: capabilities.detail.comments ? () => setPanel("comments") : undefined,
@@ -754,7 +751,7 @@ export default function Feed({
           onOpenPost={(p) => store.push({ kind: "post", id: p.id })} />
       )}
       <TagBlockMenu open={active && tagMenu} tags={meta.tags} initialSelected={tagSelection} onClose={() => setTagMenu(false)} onSettings={openPreferences} />
-      {!isDesktop && <MobileHoldGuide open={showHoldGuide} onClose={holdGuide.dismiss} bottomInset={bottomInset} wheel={store.platform === "android"} />}
+      {!isDesktop && <MobileHoldGuide open={showHoldGuide} onClose={holdGuide.dismiss} bottomInset={bottomInset} wheel={wheelEnabled} />}
       {controlsLocked && <PlaybackLock active={active} rotated={rotated} immersive={!isDesktop && fs && !rotated} hideUnlockUntilTapped={!isDesktop}
         onBlocked={() => toast(tr("轻触即可解锁"), "info", "playback-hint")}
         onUnlock={() => {

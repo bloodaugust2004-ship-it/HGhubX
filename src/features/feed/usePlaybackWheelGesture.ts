@@ -4,7 +4,7 @@ import { tr } from "../../shared/i18n";
 import { wheelSectorAt, wheelSectors, type WheelAction, type WheelSector, type WheelSlot } from "../../shared/model/playbackWheel";
 import type { PlaybackWheelHaptics } from "../../shared/model/playbackWheelPreferences";
 import type { PlaybackClock, VideoHandle } from "../playback";
-import { clampGestureSeek, HOLD_SPEED_STEPS, startSpeedHold, TAP_JUMP_SECS, trackSpeedDetent, type HoldPoint, type SpeedDetent } from "./mobileHold";
+import { clampGestureSeek, moveSpeedHold, startSpeedHold, TAP_JUMP_SECS, type HoldPoint, type MobileGestureCue, type SpeedHold } from "./mobileHold";
 import { triggerHaptic, type HapticKind } from "../../shared/lib/haptics";
 
 export type WheelPlaybackOptions = {
@@ -41,11 +41,12 @@ type SeekAdjustment = {
 
 type RateAdjustment = {
   action: "rate";
-  detent: SpeedDetent;
+  hold: SpeedHold;
   rates: number[];
   initialStep: number;
   latchPoint: HoldPoint;
-  armed: boolean;
+  tuning: boolean;
+  lockAttempted: boolean;
 };
 
 type EpisodeAdjustment = {
@@ -57,17 +58,11 @@ type EpisodeAdjustment = {
   armed: boolean;
 };
 
-type HoldRateAdjustment = {
-  action: "holdRate";
-  rate: number;
-};
-
 type Adjustment =
   | VolumeAdjustment
   | SeekAdjustment
   | RateAdjustment
-  | EpisodeAdjustment
-  | HoldRateAdjustment;
+  | EpisodeAdjustment;
 
 type Session = {
   origin: HoldPoint;
@@ -85,15 +80,15 @@ export type WheelDisplay = {
   origin: HoldPoint;
   selectedIndex: number | null;
   pointerAngle?: number | null;
-  adjustment?: { action: WheelAction; value: string; armed: boolean };
+  adjustment?: { action: Exclude<Adjustment["action"], "rate">; value: string; armed: boolean };
+  speedCue?: Extract<MobileGestureCue, { kind: "fast" }>;
 };
 
 const SELECT_DISTANCE = 16;
 const LATCH_DISTANCE = 38;
 const DEADZONE_PIXELS = 18;
-const CANCEL_DISTANCE = 22;
 const WHEEL_HAPTIC_INTERVAL_MS = 45;
-const RATE_STEPS = [0.75, 1, 1.25, ...HOLD_SPEED_STEPS];
+const RATE_STEPS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const RATE_STEPS_DESCENDING = [...RATE_STEPS].reverse();
 const CONTINUOUS_ACTIONS = new Set<WheelAction>(["volume", "seek", "rate", "episode"]);
 
@@ -126,6 +121,7 @@ export function usePlaybackWheelGesture(
   playbackClock: PlaybackClock,
   effectiveRate: number,
   setTemporaryRate: (rate: number) => void,
+  lockRate: (rate: number) => void,
 ) {
   const latest = useRef(options);
   latest.current = options;
@@ -225,18 +221,13 @@ export function usePlaybackWheelGesture(
               action: "rate",
               rates,
               initialStep: step,
-              detent: { step, anchorX: point.x, extremeX: point.x, direction: 0 },
+              hold: startSpeedHold(point, step),
               latchPoint: point,
-              armed: false,
+              tuning: false,
+              lockAttempted: false,
             };
             break;
           }
-          case "holdRate":
-            session.adjustment = {
-              action: "holdRate",
-              rate: HOLD_SPEED_STEPS[startSpeedHold(point, effectiveRate).step],
-            };
-            break;
         }
 
         if (session.adjustment) {
@@ -329,33 +320,27 @@ export function usePlaybackWheelGesture(
         break;
       }
       case "rate": {
-        if (!adjustment.armed) {
-          const moveDist = Math.abs(point.x - adjustment.latchPoint.x);
-          if (moveDist >= DEADZONE_PIXELS) {
-            adjustment.armed = true;
-            adjustment.detent = { ...adjustment.detent, anchorX: point.x, extremeX: point.x };
-            feedback(session, "tick");
-          }
+        const before = adjustment.hold;
+        const startsTuning = !adjustment.tuning && Math.abs(point.x - adjustment.latchPoint.x) >= DEADZONE_PIXELS;
+        const detent = startsTuning ? { ...before, anchorX: point.x, extremeX: point.x } : before;
+        const lastStep = adjustment.rates.length - 1;
+        const hold = moveSpeedHold(detent, point, lastStep, adjustment.tuning || startsTuning);
+        adjustment.hold = hold;
+        const rate = adjustment.rates[hold.step];
+        const changed = hold.step !== before.step;
+        if (hold.armed) adjustment.lockAttempted = true;
+        else if (changed) adjustment.lockAttempted = false;
+        if (changed) setTemporaryRate(hold.step === adjustment.initialStep ? 0 : rate);
+        if ((hold.armed && !before.armed) || changed || (startsTuning && !hold.approachingLock)) {
+          feedback(session, "tick");
         }
-        armed = adjustment.armed;
-        if (adjustment.armed) {
-          const prevStep = adjustment.detent.step;
-          adjustment.detent = trackSpeedDetent(adjustment.detent, point.x, adjustment.rates.length - 1);
-          if (adjustment.detent.step !== prevStep) feedback(session, "tick");
-          const rate = adjustment.rates[adjustment.detent.step];
-          setTemporaryRate(adjustment.detent.step === adjustment.initialStep ? 0 : rate);
-          value = `${rate}×`;
-        } else {
-          const currentRate = adjustment.rates[adjustment.initialStep] ?? effectiveRate;
-          value = `${currentRate}×`;
-        }
-        break;
+        if (!hold.approachingLock && startsTuning) adjustment.tuning = true;
+        setDisplay(prev => prev?.speedCue?.rate === rate && prev.speedCue.armed === hold.armed ? prev : {
+          origin, sectors, selectedIndex: session.selectedIndex,
+          speedCue: { kind: "fast", rate, armed: hold.armed, canDecrease: hold.step > 0, canIncrease: hold.step < lastStep },
+        });
+        return;
       }
-      case "holdRate":
-        setTemporaryRate(adjustment.rate);
-        value = `${adjustment.rate}×`;
-        armed = true;
-        break;
     }
 
     setDisplay(prev => {
@@ -398,10 +383,17 @@ export function usePlaybackWheelGesture(
       }
     }
 
-    if (adjustment?.action === "rate" || adjustment?.action === "holdRate") {
-      if (commit && adjustment.action === "rate" && adjustment.armed && adjustment.detent.step !== adjustment.initialStep) {
-        config.setRate(adjustment.rates[adjustment.detent.step]);
-        feedback(session, "medium");
+    if (adjustment?.action === "rate") {
+      if (commit) {
+        const { armed, step } = adjustment.hold;
+        const rate = adjustment.rates[step];
+        if (armed) {
+          lockRate(rate);
+          feedback(session, "medium");
+        } else if (!adjustment.lockAttempted && step !== adjustment.initialStep) {
+          config.setRate(rate);
+          feedback(session, "medium");
+        }
       }
       setTemporaryRate(0);
     }

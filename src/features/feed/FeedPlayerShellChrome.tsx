@@ -200,9 +200,10 @@ export function FeedPlayerShellChrome({
         />
       )}
 
-      {!isDesktop && active && !controlsLocked && !wheelDisplay &&
-        <MobileGestureFeedback cue={gestureCue} lockedRate={lockedRate} onUnlock={onUnlockSpeed} />}
-      {active && !controlsLocked && wheelDisplay && <PlaybackWheelOverlay {...wheelDisplay} transparency={playbackWheelTransparency} />}
+      {!isDesktop && active && !controlsLocked && (!wheelDisplay || wheelDisplay.speedCue) &&
+        <MobileGestureFeedback cue={wheelDisplay?.speedCue ?? gestureCue} lockedRate={lockedRate} onUnlock={onUnlockSpeed} />}
+      {active && !controlsLocked && wheelDisplay && !wheelDisplay.speedCue &&
+        <PlaybackWheelOverlay {...wheelDisplay} transparency={playbackWheelTransparency} />}
 
       {/* 移动端全屏顶部/底部柔光渐变底衬（无 backdrop-filter，保证亮画面控件清晰且不闪烁） */}
       {!isDesktop && fs && !idle && (

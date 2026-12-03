@@ -620,7 +620,6 @@ const en: Record<string, string> = {
   "双击后退 {0} 秒": "Double-tap to go back {0} seconds",
   "双击暂停／播放": "Double-tap to pause or play",
   "双击前进 {0} 秒": "Double-tap to skip {0} seconds",
-  "长按加速，左右滑调速，上滑锁定": "Hold to speed up. Slide sideways to adjust or up to lock.",
   "后退 {0} 秒": "Back {0} seconds",
   "前进 {0} 秒": "Forward {0} seconds",
   "已到开头": "At the start",
@@ -637,7 +636,6 @@ const en: Record<string, string> = {
   "倍速区": "Speed control",
   "降低倍速": "Lower speed",
   "提高倍速": "Raise speed",
-  "临时倍速": "Temporary speed",
   "切集区": "Episode control",
   "上一集": "Previous episode",
   "下一集": "Next episode",
@@ -1129,9 +1127,6 @@ const en: Record<string, string> = {
   "屏幕方向": "Orientation",
   "竖屏配置": "Portrait",
   "横屏配置": "Landscape",
-  "纯长按倍速": "Speed hold only",
-  "无圆盘周边": "No wheel dial",
-  "设为纯长按倍速": "Speed hold only",
   "恢复默认轮盘": "Reset default wheel",
 };
 

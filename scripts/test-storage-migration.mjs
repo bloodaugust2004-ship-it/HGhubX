@@ -18,7 +18,7 @@ const state = {
 // Migration fills the fields omitted by the old seed.
 const playbackWheel = ["volume", "favorite", "seek", "lockControls", "mute", "playPause", "episode", "rate"]
   .map(action => ({ action, weight: 1 }));
-const migrated = { ...state, balanceVolume: false, fsIdleSecs: 3, idleControlsTransparency: 60, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard", skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, oledGuard: false, playbackWheel, hiddenPlaybackButtons: [], playbackWheelTransparency: 0, playbackWheelHaptics: "app" };
+const migrated = { ...state, balanceVolume: false, fsIdleSecs: 3, idleControlsTransparency: 60, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard", skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, oledGuard: false, playbackWheel, playbackWheelLandscape: playbackWheel, hiddenPlaybackButtons: [], playbackWheelTransparency: 0, playbackWheelHaptics: "app" };
 const oldData = {
   hghub_app_v1: JSON.stringify(state), hghub_swipe_ep_v2: "1", hghub_theme: "light",
 };
@@ -101,9 +101,13 @@ try {
     console.log("PASS: legacy data, swipe opt-out, adaptive and explicit appearance survive migration and restart");
   }
   {
-    const newer = { ...migrated, favs: [99], history: [] };
+    const newer = { ...migrated, favs: [99], history: [],
+      playbackWheel: playbackWheel.map(slot => slot.action === "rate" ? { action: "holdRate", weight: 1.25, boundary: { next: 0, end: 337.5 } } : slot),
+      playbackWheelLandscape: playbackWheel.map(() => ({ action: null, weight: 1 })),
+    };
     const { context, page } = await open({ ...oldData, hghubx_app_v1: JSON.stringify(newer), hghubx_theme: "dark", hghubx_swipe_ep_v2: "1" });
-    assert.deepEqual(await snapshot(page), { ...newer, theme: "dark" });
+    const normalized = { ...newer, playbackWheel: newer.playbackWheel.map(slot => slot.action === "holdRate" ? { ...slot, action: "rate" } : slot) };
+    assert.deepEqual(await snapshot(page), { ...normalized, theme: "dark" });
     assert.equal(await page.evaluate(() => window.initialTheme), false);
     assert(Object.keys(await storage(page)).every(key => key.startsWith("hghubx_")));
     await context.close();

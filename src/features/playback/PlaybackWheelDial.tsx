@@ -18,7 +18,6 @@ const ACTION_ICONS = {
   seekForward: IChevR,
   rateDown: IBoltF,
   rateUp: IBoltF,
-  holdRate: IBoltF,
   episodePrev: INext,
   episodeNext: INext,
   episodePicker: IList,
