@@ -117,7 +117,7 @@
   （`.player-root.is-locked`、Feed `chromeIdle` 纳入 `controlsLocked` 及内嵌 `Player`
   隐藏 `.player-inline-controls`）同样立即隐藏上下切换按钮、顶底遮罩／进度条／全屏控制行
   与上下文页左上角标题栏，并保持桌面光标可用；`PlaybackLock` 锁定后移动端仍仅在轻触时显示解锁钮，
-  桌面与内嵌播放器则在 2.2 秒无交互后自动隐藏解锁钮并在移动鼠标、点击或键盘聚焦时重新显示。桌面原生/回退全屏由
+  桌面与内嵌播放器则在 2.2 秒无交互后仅在视觉上隐藏解锁钮并关闭指针命中（节点保留在焦点序列中，不卸载也不使用 `display: none`、`visibility: hidden` 或 `tabIndex={-1}`），移动鼠标、点击或键盘 `Tab` 聚焦时重新显示；盲点防误触由全局捕获 `pointerup`/`pointercancel` 收尾并在 `Tab` 按下时立即放行，避免拖出松手或快速 `Tab` 失焦；悬停与聚焦保持各自独立，失活（`active=false`）时遮罩设 `inert` 与 `aria-hidden` 并重置可见态、焦点与提醒，父组件高频重渲染或动态切换 `hideUnlockUntilTapped` 均不打断提醒收起计时。桌面原生/回退全屏由
   `useFeedViewport` 的 `fullscreen` 跟踪（不经过 `store.fs`）：进入全屏前先按当前条目重锚
   `scrollTop` 并清掉待定滚动切换，全屏期间 `Feed` 隐藏非当前 `<section>` 并锁死纵向滚动、
   `onScroll` 与重锚 effect 都认 `fs || fullscreen`，避免容器高度变化或 `scrollTop = 0`
@@ -184,12 +184,14 @@
 
 ```sh
 pnpm build
+pnpm test:playback-lock
 pnpm test:playback --scenarios seek,legacy,lifecycle,gesture,proxy,portrait-fit,ios-native,recovery,review,tv
 pnpm test:playback --scenarios fullscreen-identity
 node scripts/test-ios-native-media.mjs
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
+`pnpm test:playback-lock`（[`scripts/test-playback-lock.mjs`](../../scripts/test-playback-lock.mjs)）用于回归验证 `PlaybackLock` 的 `nudge` 计时（含高频重渲染与动态切换 `hideUnlockUntilTapped`）、桌面 2.2 秒视觉隐藏后 `Tab` 焦点可达与不困焦、盲点防误触与遮罩拖出/快速 `Tab` 放行、`Space`/`Enter` 解锁、悬停/聚焦分离及 `active=false` 下的 `inert` 重置。
 `pnpm test:playback` 使用本地 HLS fixture，需要 FFmpeg 和 Chromium；它不能替代
 iOS WKWebView、Android WebView、Linux GStreamer 的实机矩阵。`test:ios-native-media`
 检查前端传输契约，不证明真机 AVFoundation 已通过。上述命令是验证入口，不代表本轮已经运行。
