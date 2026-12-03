@@ -537,25 +537,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (snap && typeof snap === "object" && Array.isArray(snap.sources)) {
           const nextSourceId =
             snap.sources.find((s) => s.active)?.id ??
-            snap.activeSourceId ??
-            null;
+            (snap.activeSourceId
+              ? snap.sources.find((s) => s.id === snap.activeSourceId)?.id ?? null
+              : null);
           const prevSourceId = loadedSourceIdRef.current;
           loadedSourceIdRef.current = nextSourceId;
           const sourceChanged = prevSourceId !== undefined && prevSourceId !== nextSourceId;
           const shouldBump = pendingEpochBumpRef.current || sourceChanged;
           pendingEpochBumpRef.current = false;
+          accountRef.current.setGuestSource(nextSourceId);
           setSourceState(snap);
           if (shouldBump) {
             setLineEpoch((n) => n + 1);
           }
         } else {
           pendingEpochBumpRef.current = false;
+          accountRef.current.setGuestSource(null);
           setSourceState("unsupported");
         }
       })
       .catch(() => {
         if (!mountedRef.current || req !== sourceReqRef.current) return;
         pendingEpochBumpRef.current = false;
+        accountRef.current.setGuestSource(null);
         setSourceState("unsupported");
       });
   }, []);

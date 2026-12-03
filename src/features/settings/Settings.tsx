@@ -2,6 +2,7 @@ import { Button, SegmentedControl, Surface, TextArea } from "../../shared/ui/ios
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, APP_VERSION, hostOf, isMobile, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
 import { useStore } from "../../shared/model/store";
+import { clearFavoriteSnapshots } from "../../shared/model/favoriteDetailCache";
 import { Modal, Toggle } from "../../shared/ui/ui";
 import LinePicker from "./LinePicker";
 import ProxySettings from "./ProxySettings";
@@ -619,6 +620,7 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
               setClearing(true); setClearError("");
               try {
                 const res = await api.clearCache();
+                clearFavoriteSnapshots();
                 await readCache();
                 setClearOpen(false);
                 toast(
