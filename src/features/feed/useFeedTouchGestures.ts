@@ -79,6 +79,7 @@ export function useFeedTouchGestures({
     mode: "idle" | "hold" | "wheel" | "scrub" | "pan"; base: number; width: number; playing: boolean;
     revealOnly: boolean;
     zone: GestureZone; hold: SpeedHold | null; rect: HoldRect; rotation: HoldRotation;
+    isEdge: boolean; edgeSide: "left" | "right"; useWheel: boolean;
   } | null>(null);
   const lastTapRef = useRef<{ timer: number; clean: boolean; idle: boolean; x: number; y: number; zone: GestureZone } | null>(null);
   const clearTap = () => {
@@ -175,18 +176,24 @@ export function useFeedTouchGestures({
     else arm();
     const width = point.width || 1;
     const zone = getGestureZone(point.x, point.width);
-    const useWheel = wheelEnabled && e.pointerType === "touch";
+    const edgeTriggerWidth = Math.min(48, Math.max(32, width * 0.1));
+    const isEdge = point.x <= edgeTriggerWidth || point.x >= width - edgeTriggerWidth;
+    const edgeSide: "left" | "right" = point.x <= width / 2 ? "left" : "right";
+    const useWheel = wheelEnabled && e.pointerType === "touch" && isEdge;
     const g = {
       x: point.x, y: point.y, startY: point.y, t: Date.now(), base: videoRef.current?.el()?.currentTime ?? playbackClock.getSnapshot(), width,
       mode: "idle" as const,
       zone, hold: null as SpeedHold | null, rect, rotation,
       playing: videoRef.current?.el()?.paused === false,
       revealOnly,
+      isEdge,
+      edgeSide,
+      useWheel,
       timer: window.setTimeout(() => {
         const cur = gesture.current;
         if (!cur || cur.mode !== "idle") return;
         if (useWheel) {
-          if (!document.hidden && wheel.start(point)) {
+          if (!document.hidden && wheel.start({ ...point, side: edgeSide }, edgeSide)) {
             cur.mode = "wheel";
             clearTap();
             window.clearTimeout(cueTimer.current);
@@ -242,6 +249,21 @@ export function useFeedTouchGestures({
     }
 
     if (g.mode === "idle") {
+      if (g.useWheel) {
+        const isInward = (g.edgeSide === "left" && dx > 16) || (g.edgeSide === "right" && dx < -16);
+        if (isInward && Math.abs(dx) > Math.abs(dy)) {
+          if (g.timer) window.clearTimeout(g.timer);
+          if (!document.hidden && wheel.start({ ...point, side: g.edgeSide }, g.edgeSide)) {
+            g.mode = "wheel";
+            clearTap();
+            window.clearTimeout(cueTimer.current);
+            setCue(null);
+            wheel.move(point);
+            return;
+          }
+        }
+      }
+
       if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
         if (g.timer) window.clearTimeout(g.timer);
         g.mode = "scrub";

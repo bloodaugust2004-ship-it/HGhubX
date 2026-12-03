@@ -1,10 +1,10 @@
 import { useRef, useState, type RefObject } from "react";
 import { fmtTime } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
-import { wheelSectorAt, wheelSectors, type WheelAction, type WheelSector, type WheelSlot } from "../../shared/model/playbackWheel";
+import type { WheelAction, WheelSector, WheelSlot } from "../../shared/model/playbackWheel";
 import type { PlaybackWheelHaptics } from "../../shared/model/playbackWheelPreferences";
 import type { PlaybackClock, VideoHandle } from "../playback";
-import { clampGestureSeek, HOLD_SPEED_STEPS, startSpeedHold, TAP_JUMP_SECS, trackSpeedDetent, type HoldPoint, type SpeedDetent } from "./mobileHold";
+import { clampGestureSeek, HOLD_SPEED_STEPS, type HoldPoint } from "./mobileHold";
 import { triggerHaptic, type HapticKind } from "../../shared/lib/haptics";
 
 export type WheelPlaybackOptions = {
@@ -18,37 +18,56 @@ export type WheelPlaybackOptions = {
   shortcuts: Partial<Record<WheelAction, () => void>>;
 };
 
-type Adjustment =
-  | { action: "volume"; value: number; initial: number; muted: boolean; y: number }
-  | { action: "seek"; value: number; initial: number; x: number }
-  | { action: "episode"; value: number; x: number }
-  | { action: "rate"; detent: SpeedDetent; rates: number[]; initialStep: number }
-  | { action: "holdRate"; rate: number };
+type VolumeAdjustment = {
+  action: "volume";
+  value: number;
+  initial: number;
+  muted: boolean;
+  startY: number;
+  lastNotch: number;
+};
+
+type SeekAdjustment = {
+  action: "seek";
+  value: number;
+  initial: number;
+  startX: number;
+};
+
+type RateAdjustment = {
+  action: "rate";
+  rates: number[];
+  initialStep: number;
+  currentStep: number;
+  startY: number;
+};
+
+type AdjustmentState = VolumeAdjustment | SeekAdjustment | RateAdjustment;
 
 type Session = {
   origin: HoldPoint;
+  side: "left" | "right";
   sectors: WheelSector[];
   video: HTMLVideoElement;
   selectedIndex: number | null;
   pointerAngle: number | null;
   haptics: PlaybackWheelHaptics;
   lastPulse: number;
-  adjustment?: Adjustment;
+  adjustment?: AdjustmentState;
 };
 
 export type WheelDisplay = {
   sectors: WheelSector[];
   origin: HoldPoint;
+  side: "left" | "right";
   selectedIndex: number | null;
   pointerAngle?: number | null;
   adjustment?: { action: WheelAction; value: string };
 };
 
-const SELECT_DISTANCE = 15;
-const ADJUST_DISTANCE = 36;
-const WHEEL_HAPTIC_INTERVAL_MS = 55;
+const DEAD_ZONE_RADIUS = 16;
+const WHEEL_HAPTIC_INTERVAL_MS = 60;
 const RATE_STEPS = [0.75, 1, 1.25, ...HOLD_SPEED_STEPS];
-const RATE_STEPS_DESCENDING = [...RATE_STEPS].reverse();
 const clampVolume = (volume: number) => Math.max(0, Math.min(1, volume));
 
 function feedback(session: Session, kind: HapticKind) {
@@ -59,17 +78,26 @@ function feedback(session: Session, kind: HapticKind) {
   triggerHaptic(kind, session.haptics === "app" ? undefined : session.haptics);
 }
 
-function selectedSector(session: Session, point: HoldPoint) {
-  const dx = point.x - session.origin.x;
-  const dy = point.y - session.origin.y;
-  return Math.hypot(dx, dy) >= SELECT_DISTANCE
-    ? wheelSectorAt(session.sectors, Math.atan2(dx, -dy) * 180 / Math.PI)
-    : undefined;
-}
+const DEFAULT_CRESCENT_ACTIONS: WheelAction[] = ["volume", "seek", "rate"];
 
-function adjacentEpisode(options: WheelPlaybackOptions, direction: number) {
-  const index = options.episodes.findIndex(episode => episode.ep_num === options.episode);
-  return index < 0 ? options.episode : options.episodes[index + direction]?.ep_num ?? options.episode;
+export function resolveCrescentSectors(slots: WheelSlot[]): WheelSector[] {
+  const custom = slots
+    .map(s => s.action)
+    .filter((a): a is WheelAction => a !== null && ["volume", "seek", "rate"].includes(a));
+  const unique = [...new Set(custom)];
+  const chosen = unique.length >= 3 ? unique.slice(0, 3) : DEFAULT_CRESCENT_ACTIONS;
+  const angles = [
+    { start: -72, end: -24 },
+    { start: -24, end: 24 },
+    { start: 24, end: 72 },
+  ];
+  return chosen.map((action, index) => ({
+    index,
+    action,
+    start: angles[index].start,
+    end: angles[index].end,
+    angle: angles[index].end - angles[index].start,
+  }));
 }
 
 export function usePlaybackWheelGesture(
@@ -84,16 +112,26 @@ export function usePlaybackWheelGesture(
   const current = useRef<Session | null>(null);
   const [display, setDisplay] = useState<WheelDisplay | null>(null);
 
-  const start = (origin: HoldPoint) => {
+  const start = (origin: HoldPoint, forcedSide?: "left" | "right") => {
     const config = latest.current;
     const handle = videoRef.current;
     const video = handle?.el();
     if (!config || !video || !handle?.isActive()) return false;
-    const sectors = wheelSectors(config.slots);
+    const side: "left" | "right" = forcedSide ?? origin.side ?? (origin.x <= (origin.width || 360) / 2 ? "left" : "right");
+    const sectors = resolveCrescentSectors(config.slots);
     if (!sectors.length) return false;
-    const session: Session = { origin, sectors, video, selectedIndex: null, pointerAngle: null, haptics: config.haptics, lastPulse: -Infinity };
+    const session: Session = {
+      origin,
+      side,
+      sectors,
+      video,
+      selectedIndex: null,
+      pointerAngle: null,
+      haptics: config.haptics,
+      lastPulse: -Infinity,
+    };
     current.current = session;
-    setDisplay({ origin, sectors, selectedIndex: null, pointerAngle: null });
+    setDisplay({ origin, side, sectors, selectedIndex: null, pointerAngle: null });
     feedback(session, "medium");
     return true;
   };
@@ -102,94 +140,122 @@ export function usePlaybackWheelGesture(
     const session = current.current;
     const config = latest.current;
     if (!session || !config) return;
-    const { origin, sectors, video } = session;
-    if (!session.adjustment) {
-      const dx = point.x - origin.x;
-      const dy = point.y - origin.y;
-      const distance = Math.hypot(dx, dy);
-      const rawAngle = distance >= SELECT_DISTANCE ? Math.atan2(dx, -dy) * 180 / Math.PI : null;
-      const sector = rawAngle !== null ? wheelSectorAt(sectors, rawAngle) : undefined;
-      const selectedIndex = sector?.index ?? null;
-      const pointerAngle = rawAngle !== null ? Math.round(rawAngle / 2) * 2 : null;
-      if (selectedIndex !== session.selectedIndex || pointerAngle !== session.pointerAngle) {
-        const changedSector = selectedIndex !== session.selectedIndex;
-        session.selectedIndex = selectedIndex;
-        session.pointerAngle = pointerAngle;
-        setDisplay({ origin, sectors, selectedIndex, pointerAngle });
-        if (changedSector && sector) feedback(session, "tick");
-      }
-      if (!sector || distance < ADJUST_DISTANCE) return;
-      switch (sector.action) {
-        case "volume":
-          session.adjustment = { action: "volume", value: video.muted ? 0 : video.volume, initial: video.volume, muted: video.muted, y: point.y };
-          break;
-        case "seek":
-          if (Number.isFinite(video.duration) && video.duration > 0) {
-            session.adjustment = { action: "seek", value: video.currentTime, initial: video.currentTime, x: point.x };
-          }
-          break;
-        case "episode":
-          if (config.episodes.length > 1) session.adjustment = { action: "episode", value: config.episode, x: point.x };
-          break;
-        case "rate": {
-          const rates = [...new Set([...RATE_STEPS, effectiveRate])].sort((a, b) => a - b);
-          const step = rates.indexOf(effectiveRate);
-          session.adjustment = { action: "rate", rates, initialStep: step, detent: { step, anchorX: point.x, extremeX: point.x, direction: 0 } };
-          break;
+    const { origin, side, sectors, video } = session;
+
+    const dx = side === "right" ? (origin.x - point.x) : (point.x - origin.x);
+    const dy = point.y - origin.y;
+    const distance = Math.hypot(dx, dy);
+
+    if (distance < DEAD_ZONE_RADIUS) {
+      if (session.selectedIndex !== null) {
+        session.selectedIndex = null;
+        if (session.adjustment?.action === "volume") {
+          video.volume = session.adjustment.initial;
+          video.muted = session.adjustment.muted;
+        } else if (session.adjustment?.action === "rate") {
+          setTemporaryRate(0);
         }
-        case "holdRate":
-          session.adjustment = { action: "holdRate", rate: HOLD_SPEED_STEPS[startSpeedHold(point, effectiveRate).step] };
-          break;
+        session.adjustment = undefined;
+        setDisplay({ origin, side, sectors, selectedIndex: null, pointerAngle: null });
       }
-      if (session.adjustment) feedback(session, "tick");
+      return;
+    }
+
+    const angleDeg = Math.atan2(dy, Math.max(0.1, dx)) * 180 / Math.PI;
+    const sector = sectors.find(s => angleDeg >= s.start && angleDeg < s.end)
+      ?? (angleDeg < sectors[0].start ? sectors[0] : sectors[sectors.length - 1]);
+
+    if (sector.index !== session.selectedIndex) {
+      const prevAdj = session.adjustment;
+      if (prevAdj?.action === "volume") {
+        video.volume = prevAdj.initial;
+        video.muted = prevAdj.muted;
+      } else if (prevAdj?.action === "rate") {
+        setTemporaryRate(0);
+      }
+      session.selectedIndex = sector.index;
+      feedback(session, "tick");
+
+      if (sector.action === "volume") {
+        session.adjustment = {
+          action: "volume",
+          value: video.muted ? 0 : video.volume,
+          initial: video.volume,
+          muted: video.muted,
+          startY: point.y,
+          lastNotch: Math.round((video.muted ? 0 : video.volume) * 10),
+        };
+      } else if (sector.action === "seek") {
+        session.adjustment = {
+          action: "seek",
+          value: video.currentTime,
+          initial: video.currentTime,
+          startX: point.x,
+        };
+      } else if (sector.action === "rate") {
+        const step = RATE_STEPS.indexOf(effectiveRate) >= 0 ? RATE_STEPS.indexOf(effectiveRate) : 1;
+        session.adjustment = {
+          action: "rate",
+          rates: RATE_STEPS,
+          initialStep: step,
+          currentStep: step,
+          startY: point.y,
+        };
+      }
     }
 
     const adjustment = session.adjustment;
     if (!adjustment) return;
-    let value: string;
-    switch (adjustment.action) {
-      case "volume": {
-        const next = clampVolume(adjustment.value + (adjustment.y - point.y) / Math.max(point.height * .6, 1));
-        if (next !== adjustment.value) {
-          video.volume = next;
-          video.muted = next === 0;
-        }
-        adjustment.value = next;
-        adjustment.y = point.y;
-        value = `${Math.round(next * 100)}%`;
-        break;
+    let valueStr = "";
+
+    if (adjustment.action === "volume") {
+      const deltaY = adjustment.startY - point.y;
+      const nextVol = clampVolume(adjustment.initial + deltaY / 160);
+      if (nextVol !== adjustment.value) {
+        video.volume = nextVol;
+        video.muted = nextVol === 0;
+        adjustment.value = nextVol;
       }
-      case "seek":
-        if (Number.isFinite(video.duration) && video.duration > 0) {
-          const offset = (point.x - adjustment.x) * Math.min(video.duration, 120) / Math.max(point.width, 1);
-          adjustment.value = offset === 0 ? adjustment.initial : clampGestureSeek(adjustment.initial + offset, video.duration);
-        }
-        value = fmtTime(adjustment.value);
-        break;
-      case "episode": {
-        const offset = point.x - adjustment.x;
-        const next = Math.abs(offset) >= 24 ? adjacentEpisode(config, Math.sign(offset)) : config.episode;
-        if (next !== adjustment.value) feedback(session, "tick");
-        adjustment.value = next;
-        value = tr("第 {0}集{1}", adjustment.value, "");
-        break;
+      const notch = Math.round(nextVol * 10);
+      if (notch !== adjustment.lastNotch) {
+        adjustment.lastNotch = notch;
+        feedback(session, "tick");
       }
-      case "rate": {
-        const previousStep = adjustment.detent.step;
-        adjustment.detent = trackSpeedDetent(adjustment.detent, point.x, adjustment.rates.length - 1);
-        if (adjustment.detent.step !== previousStep) feedback(session, "tick");
-        const rate = adjustment.rates[adjustment.detent.step];
-        setTemporaryRate(adjustment.detent.step === adjustment.initialStep ? 0 : rate);
-        value = `${rate}×`;
-        break;
+      valueStr = `${Math.round(nextVol * 100)}%`;
+    } else if (adjustment.action === "seek") {
+      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      if (duration > 0) {
+        const deltaX = side === "right" ? (adjustment.startX - point.x) : (point.x - adjustment.startX);
+        const span = Math.min(duration, 160);
+        const offset = (deltaX / 120) * span;
+        const target = clampGestureSeek(adjustment.initial + offset, duration);
+        adjustment.value = target;
+        const diff = Math.round(target - adjustment.initial);
+        const diffStr = diff > 0 ? `+${diff}s` : diff < 0 ? `${diff}s` : "";
+        valueStr = diffStr ? `${fmtTime(target)} (${diffStr})` : fmtTime(target);
+      } else {
+        valueStr = fmtTime(adjustment.value);
       }
-      case "holdRate":
-        setTemporaryRate(adjustment.rate);
-        value = `${adjustment.rate}×`;
-        break;
+    } else if (adjustment.action === "rate") {
+      const deltaStep = Math.round((adjustment.startY - point.y) / 28);
+      const nextStep = Math.max(0, Math.min(adjustment.rates.length - 1, adjustment.initialStep + deltaStep));
+      if (nextStep !== adjustment.currentStep) {
+        adjustment.currentStep = nextStep;
+        feedback(session, "tick");
+      }
+      const r = adjustment.rates[adjustment.currentStep];
+      setTemporaryRate(r);
+      valueStr = `${r}×`;
     }
-    setDisplay(previous => previous?.adjustment?.value === value
-      ? previous : { origin, sectors, selectedIndex: null, adjustment: { action: adjustment.action, value } });
+
+    setDisplay({
+      origin,
+      side,
+      sectors,
+      selectedIndex: sector.index,
+      pointerAngle: Math.round(angleDeg),
+      adjustment: { action: adjustment.action, value: valueStr },
+    });
   };
 
   const finish = (cancelled: boolean, point?: HoldPoint) => {
@@ -199,11 +265,12 @@ export function usePlaybackWheelGesture(
     const handle = videoRef.current;
     const video = session.video;
     const sameVideo = video === handle?.el();
-    const commit = !cancelled && config && handle?.isActive() && sameVideo && !document.hidden;
-    if (commit && point && session.adjustment) move(point);
+    const commit = !cancelled && config && handle?.isActive() && sameVideo && !document.hidden && session.selectedIndex !== null;
     const adjustment = session.adjustment;
+
     current.current = null;
     setDisplay(null);
+
     if (adjustment?.action === "volume") {
       if (commit && adjustment.value !== (adjustment.muted ? 0 : adjustment.initial)) {
         config.setVolume(adjustment.value);
@@ -211,57 +278,18 @@ export function usePlaybackWheelGesture(
         video.volume = adjustment.initial;
         video.muted = adjustment.muted;
       }
-    }
-    if (adjustment?.action === "rate" || adjustment?.action === "holdRate") {
-      if (commit && adjustment.action === "rate" && adjustment.detent.step !== adjustment.initialStep) {
-        config.setRate(adjustment.rates[adjustment.detent.step]);
+    } else if (adjustment?.action === "rate") {
+      if (commit && adjustment.currentStep !== adjustment.initialStep) {
+        config.setRate(adjustment.rates[adjustment.currentStep]);
       }
       setTemporaryRate(0);
-    }
-    if (!commit || !handle) return;
-    const seek = (time: number) => {
-      if (!Number.isFinite(video.duration) || video.duration <= 0) return;
-      const target = clampGestureSeek(time, video.duration);
-      if (Math.abs(target - video.currentTime) < 0.05) return;
-      try { handle.seek(target, "mobile_wheel"); } catch { return; }
-      playbackClock.publish(target);
-    };
-    if (adjustment) {
-      if (adjustment.action === "seek" && Math.abs(adjustment.value - adjustment.initial) >= 0.05) seek(adjustment.value);
-      if (adjustment.action === "episode" && adjustment.value !== config.episode) config.pickEpisode(adjustment.value);
-      return;
-    }
-
-    const action = point && selectedSector(session, point)?.action;
-    if (!action) return;
-    switch (action) {
-      case "volumeUp":
-      case "volumeDown": {
-        const volume = video.muted ? 0 : video.volume;
-        const next = clampVolume(volume + (action === "volumeUp" ? .05 : -.05));
-        if (next !== volume) config.setVolume(next);
-        break;
+    } else if (adjustment?.action === "seek") {
+      if (commit && handle && Math.abs(adjustment.value - adjustment.initial) >= 0.05) {
+        try {
+          handle.seek(adjustment.value, "mobile_wheel");
+          playbackClock.publish(adjustment.value);
+        } catch { /* ignore */ }
       }
-      case "seekBack": seek(video.currentTime - TAP_JUMP_SECS); break;
-      case "seekForward": seek(video.currentTime + TAP_JUMP_SECS); break;
-      case "replay": seek(0); break;
-      case "rateDown":
-      case "rateUp": {
-        const next = action === "rateUp"
-          ? RATE_STEPS.find(rate => rate > effectiveRate)
-          : RATE_STEPS_DESCENDING.find(rate => rate < effectiveRate);
-        if (next !== undefined) {
-          config.setRate(next);
-        }
-        break;
-      }
-      case "episodePrev":
-      case "episodeNext": {
-        const target = adjacentEpisode(config, action === "episodePrev" ? -1 : 1);
-        if (target !== config.episode) config.pickEpisode(target);
-        break;
-      }
-      default: config.shortcuts[action]?.();
     }
   };
 
