@@ -96,7 +96,7 @@
   `session::boot_credentials_visible()` 决定：严格模式下本进程镜像发现验证失败时，
   绑在当前线路的会话仍对前端可见（不报登出）；未绑当前线路的会话仍 fail closed 报登出。
 - 选择：手动点击 → `line_set`/`line_custom_set` → 校验 → 写临时文件 → rename →
-  更新内存 `BASE` → `refresh_client()` → 地址变化时清会话 → UI 收到 `hg:line-changed`。
+  更新内存 `BASE` → `refresh_client()` → `line_set` 在地址变化时经 `rebase_or_clear()` 保留两端可信的会话、否则清空，`line_custom_set` 无条件清空会话 → UI 收到 `hg:line-changed`。
 - 自动：`lines::health()` 探测前先刷新 HTTP 客户端以丢弃切换网络后的旧连接/DNS/代理缓存；
   `health.ok` → 重置失败计数并延长体检间隔；连续两次不健康 → `auto_pick`；
   有赢家 → 切换并回到 60 秒；all-down → 保持当前线路并 10 秒后重试。`online` 事件跳过冷却强制
