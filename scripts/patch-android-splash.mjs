@@ -292,6 +292,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -323,6 +324,18 @@ class MainActivity : TauriActivity() {
   private var backRequest = 0L
   private var pendingUpdateInstall = false
   @Volatile private var orientationToken = 0L
+  @Volatile private var portraitWaitPending = false
+  private var portraitWaiter: OrientationEventListener? = null
+
+  private fun stopPortraitWaiter() {
+    portraitWaiter?.disable()
+    portraitWaiter = null
+  }
+
+  private fun isUprightPortrait(orientation: Int): Boolean {
+    return orientation != OrientationEventListener.ORIENTATION_UNKNOWN &&
+      (orientation <= 35 || orientation >= 325)
+  }
 
   private val activityBackCallback = object : OnBackPressedCallback(true) {
     override fun handleOnBackPressed() {
@@ -548,15 +561,64 @@ class MainActivity : TauriActivity() {
         if (isFinishing || isDestroyed) return@runOnUiThread
         if (landscape) {
           ++orientationToken
+          portraitWaitPending = false
+          stopPortraitWaiter()
           requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
           val token = ++orientationToken
+          portraitWaitPending = true
+          stopPortraitWaiter()
           requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-          window.decorView.postDelayed({
-            if (token == orientationToken && !isFinishing && !isDestroyed) {
-              requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+          val releasedAt = SystemClock.elapsedRealtime()
+          var lastOrientation = OrientationEventListener.ORIENTATION_UNKNOWN
+          fun releaseIfReady(): Boolean {
+            if (token != orientationToken) {
+              return true
             }
-          }, 450L)
+            if (isFinishing || isDestroyed) {
+              portraitWaitPending = false
+              stopPortraitWaiter()
+              return true
+            }
+            if (SystemClock.elapsedRealtime() - releasedAt < 450L) {
+              return false
+            }
+            if (lastOrientation != OrientationEventListener.ORIENTATION_UNKNOWN &&
+                !isUprightPortrait(lastOrientation)) {
+              return false
+            }
+            portraitWaitPending = false
+            stopPortraitWaiter()
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            return true
+          }
+          val listener = object : OrientationEventListener(this@MainActivity) {
+            override fun onOrientationChanged(orientation: Int) {
+              if (token != orientationToken || isFinishing || isDestroyed) {
+                disable()
+                if (portraitWaiter === this) portraitWaiter = null
+                return
+              }
+              lastOrientation = orientation
+              if (orientation == OrientationEventListener.ORIENTATION_UNKNOWN || isUprightPortrait(orientation)) {
+                releaseIfReady()
+              }
+            }
+          }
+          if (listener.canDetectOrientation()) {
+            portraitWaiter = listener
+            listener.enable()
+            window.decorView.postDelayed({
+              releaseIfReady()
+            }, 450L)
+          } else {
+            window.decorView.postDelayed({
+              if (token == orientationToken && !isFinishing && !isDestroyed) {
+                portraitWaitPending = false
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+              }
+            }, 450L)
+          }
         }
       }
     }
@@ -680,6 +742,25 @@ class MainActivity : TauriActivity() {
     super.onPause()
   }
 
+  override fun onStop() {
+    if (portraitWaitPending || portraitWaiter != null) {
+      ++orientationToken
+      portraitWaitPending = false
+      stopPortraitWaiter()
+      if (!isFinishing && !isDestroyed) {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+      }
+    }
+    super.onStop()
+  }
+
+  override fun onDestroy() {
+    ++orientationToken
+    portraitWaitPending = false
+    stopPortraitWaiter()
+    super.onDestroy()
+  }
+
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     val content = findViewById<View>(android.R.id.content) ?: return
@@ -735,6 +816,9 @@ class MainActivity : TauriActivity() {
     "a602deded9803687e68df0b522ca7f92b3980b3344ad9ac3f848055c56ef188e",
     "d508057ff67e11981a7e6603602482db454bc18553bcd1a75dd5b96bd3defdbb",
     "bbf2fd5a04004233234b80b9250049d711200581041d917962eb9da63a30c28d",
+    "1cdbf16f3740c43773978ac08d2e8d3856698cf453253a61271cef579938df74",
+    "ef1281def7960b21babd37fa7a17f53eaa4edc8d0e31392fef78dc05a9c2fe6b",
+    "e75fe9108882924903bf834f5ddee4359b90b5ac9d234d4a0824f63ad7396dc1",
   ]);
   if (![templateActivity, patchedActivity].some((expected) => normalize(expected) === normalized) &&
       !previousPatchedHashes.has(createHash("sha256").update(normalized).digest("hex"))) {
