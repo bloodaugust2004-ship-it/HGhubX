@@ -1,36 +1,72 @@
 import type { Detail, Episode, Post } from "../api/types";
 import { readStorage, STORAGE_KEYS } from "../storage/storage";
 
-/* 「我的收藏」详情快照：按 sourceId 分桶持久化卡片/筛选/续播所需的紧凑字段，
+/* 「我的收藏」详情快照：按 (sourceId, accountKey) 分桶持久化卡片/筛选/续播所需的紧凑字段，
  * 冷启动先渲染快照再后台重验。播放直链、简介、作者与账号互动态永不落盘。 */
 
+export type FavoriteSnapshotScope = {
+  sourceId: string | null | undefined;
+  userId?: number | null;
+};
+
+export const FAVORITE_SNAPSHOTS_CLEARED_EVENT = "hg:favorite-snapshots-cleared";
+
 type Snapshot = { videos: Record<number, Detail>; posts: Record<number, Post> };
-type Store = { version: 1; sources: Record<string, Snapshot> };
+type Store = { version: 2; buckets: Record<string, Snapshot> };
 
 const MAX_ENTRIES_PER_KIND = 600;
-const MAX_SOURCES = 8;
+const MAX_BUCKETS = 16;
 const MAX_COVER_FALLBACKS = 4;
 const MAX_TAGS = 32;
 
 let memory: Store | null = null;
 let lastWrite = 0;
 let flushTimer: number | undefined;
-/* boot 期间「我的」会随 accountScope/lineEpoch 整组件重挂载。把已加载详情即时合入
- * 内存分桶，重挂载后的首帧同步复用，不必再等网络；落盘仍走节流。 */
+let listenersBound = false;
+
+export function favoriteSnapshotAccountKey(user?: { id: number } | null): string {
+  return user && Number.isSafeInteger(user.id) && user.id > 0 ? `user:${user.id}` : "guest";
+}
+
+function resolveBucketKey(scope: FavoriteSnapshotScope): string | null {
+  const sourceId = typeof scope.sourceId === "string" ? scope.sourceId.trim() : "";
+  if (!sourceId) return null;
+  const accountKey = scope.userId && Number.isSafeInteger(scope.userId) && scope.userId > 0
+    ? `user:${scope.userId}`
+    : "guest";
+  return `${encodeURIComponent(sourceId)}:${accountKey}`;
+}
+
+function isValidBucketKey(key: string): boolean {
+  const idx = key.indexOf(":");
+  if (idx <= 0) return false;
+  const accountKey = key.slice(idx + 1);
+  if (accountKey === "guest") return true;
+  if (!accountKey.startsWith("user:")) return false;
+  const id = Number(accountKey.slice(5));
+  return Number.isSafeInteger(id) && id > 0 && accountKey === `user:${id}`;
+}
+
+function cancelFlushTimer(): boolean {
+  if (flushTimer === undefined) return false;
+  if (typeof window !== "undefined") window.clearTimeout(flushTimer);
+  flushTimer = undefined;
+  return true;
+}
 
 function load(): Store {
   if (memory) return memory;
-  memory = { version: 1, sources: {} };
+  memory = { version: 2, buckets: {} };
   try {
     const raw = readStorage(STORAGE_KEYS.favoriteDetails);
     if (!raw) return memory;
     const parsed = JSON.parse(raw) as Partial<Store> | null;
-    if (!parsed || parsed.version !== 1 || !parsed.sources || typeof parsed.sources !== "object") return memory;
-    for (const [sourceId, bucket] of Object.entries(parsed.sources)) {
-      if (!bucket || typeof bucket !== "object") continue;
+    if (!parsed || parsed.version !== 2 || !parsed.buckets || typeof parsed.buckets !== "object") return memory;
+    for (const [bucketKey, bucket] of Object.entries(parsed.buckets)) {
+      if (!isValidBucketKey(bucketKey) || !bucket || typeof bucket !== "object") continue;
       const videos = sanitizeEntries((bucket as Partial<Snapshot>).videos, sanitizeVideo);
       const posts = sanitizeEntries((bucket as Partial<Snapshot>).posts, sanitizePost);
-      if (Object.keys(videos).length || Object.keys(posts).length) memory.sources[sourceId] = { videos, posts };
+      if (Object.keys(videos).length || Object.keys(posts).length) memory.buckets[bucketKey] = { videos, posts };
     }
   } catch { /* 损坏快照按无缓存处理，下次成功写入时覆盖 */ }
   return memory;
@@ -39,10 +75,16 @@ function load(): Store {
 function sanitizeEntries<T extends { id: number }>(raw: unknown, sanitize: (value: Record<string, unknown>) => T | null): Record<number, T> {
   const out: Record<number, T> = {};
   if (!raw || typeof raw !== "object") return out;
+  let count = 0;
   for (const value of Object.values(raw as Record<string, unknown>)) {
     if (!value || typeof value !== "object") continue;
     const item = sanitize(value as Record<string, unknown>);
-    if (item) out[item.id] = item;
+    if (!item) continue;
+    if (out[item.id] === undefined) {
+      if (count >= MAX_ENTRIES_PER_KIND) break;
+      count += 1;
+    }
+    out[item.id] = item;
   }
   return out;
 }
@@ -75,8 +117,11 @@ function episodeList(value: unknown): Episode[] {
   if (!Array.isArray(value)) return [];
   const out: Episode[] = [];
   for (const item of value) {
-    if (!item || typeof item !== "object") continue;
-    const ep = finite((item as Record<string, unknown>).ep_num);
+    const ep = typeof item === "number"
+      ? finite(item)
+      : item && typeof item === "object"
+        ? finite((item as Record<string, unknown>).ep_num)
+        : undefined;
     if (ep === undefined || ep <= 0) continue;
     out.push({ ep_num: ep, title: "", duration: 0, status: 0 });
     if (out.length >= 2000) break;
@@ -92,6 +137,7 @@ function sanitizeVideo(raw: Record<string, unknown>): Detail | null {
   const id = positiveId(raw.id);
   const title = text(raw.title, 512);
   if (id === null || !title) return null;
+  const episodes = Array.isArray(raw.ep_nums) ? episodeList(raw.ep_nums) : episodeList(raw.episodes);
   return compact({
     id, title,
     cover: text(raw.cover, 2048) ?? "",
@@ -100,13 +146,24 @@ function sanitizeVideo(raw: Record<string, unknown>): Detail | null {
     score: finite(raw.score) ?? 0,
     episode_count: finite(raw.episode_count) ?? 0,
     total_episodes: finite(raw.total_episodes) ?? 0,
-    episodes: episodeList(raw.episodes),
+    episodes,
     is_finished: raw.is_finished === true,
     is_original: finite(raw.is_original) ?? 0,
     created_at: text(raw.created_at, 64),
     updated_at: text(raw.updated_at, 64),
     last_ep_at: finite(raw.last_ep_at),
   }) as Detail;
+}
+
+function serializeVideo(detail: Detail): Record<string, unknown> {
+  const { episodes, ...rest } = detail;
+  const ep_nums = Array.isArray(episodes)
+    ? episodes
+      .map(ep => finite(ep?.ep_num))
+      .filter((ep): ep is number => ep !== undefined && ep > 0)
+      .slice(0, 2000)
+    : [];
+  return compact({ ...rest, ep_nums });
 }
 
 function sanitizePost(raw: Record<string, unknown>): Post | null {
@@ -127,40 +184,82 @@ function sanitizePost(raw: Record<string, unknown>): Post | null {
   }) as Post;
 }
 
-/** 只保留仍在收藏/历史列表里的条目，防止快照随取消收藏无限增长。 */
-function pruneBucket(bucket: Snapshot, keepVideos: Set<number>, keepPosts: Set<number>): Snapshot {
-  const videos: Record<number, Detail> = {};
-  for (const id of keepVideos) if (bucket.videos[id]) videos[id] = bucket.videos[id];
-  const posts: Record<number, Post> = {};
-  for (const id of keepPosts) if (bucket.posts[id]) posts[id] = bucket.posts[id];
-  return { videos, posts };
+function pruneAndCapKind<T>(entries: Record<number, T>, keepIds: Iterable<number>): Record<number, T> {
+  const out: Record<number, T> = {};
+  let count = 0;
+  for (const rawId of keepIds) {
+    const id = positiveId(rawId);
+    if (id === null || out[id] !== undefined || !entries[id]) continue;
+    out[id] = entries[id];
+    count += 1;
+    if (count >= MAX_ENTRIES_PER_KIND) break;
+  }
+  return out;
 }
 
-function capBucket(bucket: Snapshot): Snapshot {
-  const cap = <T,>(entries: Record<number, T>): Record<number, T> => {
-    const keys = Object.keys(entries).map(Number);
-    if (keys.length <= MAX_ENTRIES_PER_KIND) return entries;
-    const out: Record<number, T> = {};
-    for (const id of keys.slice(-MAX_ENTRIES_PER_KIND)) out[id] = entries[id];
-    return out;
+/** 按收藏优先、近期观看在后的顺序去重并裁剪至上限，防止快照随取消收藏无限增长。 */
+function pruneAndCapBucket(bucket: Snapshot, keep: { videoIds: Iterable<number>; postIds: Iterable<number> }): Snapshot {
+  return {
+    videos: pruneAndCapKind(bucket.videos, keep.videoIds),
+    posts: pruneAndCapKind(bucket.posts, keep.postIds),
   };
-  return { videos: cap(bucket.videos), posts: cap(bucket.posts) };
 }
 
-export function readFavoriteSnapshot(sourceId: string | null | undefined): Snapshot {
-  if (!sourceId) return { videos: {}, posts: {} };
-  return load().sources[sourceId] ?? { videos: {}, posts: {} };
+function writeStoreNow(store: Store): void {
+  lastWrite = typeof performance !== "undefined" ? performance.now() : Date.now();
+  try {
+    if (typeof localStorage === "undefined") return;
+    const keys = Object.keys(store.buckets);
+    if (keys.length === 0) {
+      localStorage.removeItem(STORAGE_KEYS.favoriteDetails);
+      return;
+    }
+    const serializedBuckets: Record<string, { videos: Record<number, Record<string, unknown>>; posts: Record<number, Post> }> = {};
+    for (const key of keys) {
+      const bucket = store.buckets[key];
+      const videos: Record<number, Record<string, unknown>> = {};
+      for (const [id, detail] of Object.entries(bucket.videos)) {
+        videos[Number(id)] = serializeVideo(detail);
+      }
+      serializedBuckets[key] = { videos, posts: bucket.posts };
+    }
+    localStorage.setItem(STORAGE_KEYS.favoriteDetails, JSON.stringify({ version: 2, buckets: serializedBuckets }));
+  } catch { /* 配额不足时保留旧快照，列表仍用内存态 */ }
+}
+
+function flushPendingWrite(): void {
+  if (flushTimer === undefined) return;
+  cancelFlushTimer();
+  if (memory) writeStoreNow(memory);
+}
+
+function ensureFlushListeners(): void {
+  if (listenersBound || typeof window === "undefined") return;
+  listenersBound = true;
+  window.addEventListener("pagehide", flushPendingWrite);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushPendingWrite();
+    });
+  }
+}
+
+export function readFavoriteSnapshot(scope: FavoriteSnapshotScope): Snapshot {
+  const bucketKey = resolveBucketKey(scope);
+  if (!bucketKey) return { videos: {}, posts: {} };
+  return load().buckets[bucketKey] ?? { videos: {}, posts: {} };
 }
 
 /** 合并一批已验证详情并按当前列表裁剪后写回；写入失败保留上次快照，本次内存态不受影响。 */
 export function saveFavoriteSnapshot(
-  sourceId: string | null | undefined,
+  scope: FavoriteSnapshotScope,
   patch: { videos?: Record<number, Detail>; posts?: Record<number, Post> },
   keep: { videoIds: Iterable<number>; postIds: Iterable<number> },
 ): void {
-  if (!sourceId) return;
+  const bucketKey = resolveBucketKey(scope);
+  if (!bucketKey) return;
   const store = load();
-  const previous = store.sources[sourceId] ?? { videos: {}, posts: {} };
+  const previous = store.buckets[bucketKey] ?? { videos: {}, posts: {} };
   const merged: Snapshot = {
     videos: { ...previous.videos },
     posts: { ...previous.posts },
@@ -173,20 +272,54 @@ export function saveFavoriteSnapshot(
     const item = sanitizePost(post as unknown as Record<string, unknown>);
     if (item) merged.posts[Number(id)] = item;
   }
-  const pruned = capBucket(pruneBucket(merged, new Set(keep.videoIds), new Set(keep.postIds)));
-  // 新写入的源挪到末尾，超出上限时先淘汰最久未写的源。
-  delete store.sources[sourceId];
-  store.sources[sourceId] = pruned;
-  const ids = Object.keys(store.sources);
-  for (const stale of ids.slice(0, Math.max(0, ids.length - MAX_SOURCES))) delete store.sources[stale];
-  // 批量重验每 6 条合并一次；落盘最多每 150ms 一次，尾批用定时器补写，避免大列表逐批全量序列化。
-  const write = () => {
-    lastWrite = performance.now();
-    try {
-      localStorage.setItem(STORAGE_KEYS.favoriteDetails, JSON.stringify(store));
-    } catch { /* 配额不足时保留旧快照，列表仍用内存态 */ }
-  };
-  if (flushTimer !== undefined) { window.clearTimeout(flushTimer); flushTimer = undefined; }
-  if (performance.now() - lastWrite >= 150) write();
-  else flushTimer = window.setTimeout(() => { flushTimer = undefined; write(); }, 150);
+  const pruned = pruneAndCapBucket(merged, keep);
+  delete store.buckets[bucketKey];
+  if (Object.keys(pruned.videos).length || Object.keys(pruned.posts).length) {
+    // 新写入的分桶挪到末尾，超出上限时先淘汰最久未写的分桶。
+    store.buckets[bucketKey] = pruned;
+    const keys = Object.keys(store.buckets);
+    for (const stale of keys.slice(0, Math.max(0, keys.length - MAX_BUCKETS))) delete store.buckets[stale];
+  }
+  // 批量重验每 6 条合并一次；落盘最多每 150ms 一次，尾批用定时器或隐藏事件补写。
+  ensureFlushListeners();
+  cancelFlushTimer();
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (lastWrite === 0 || now - lastWrite >= 150) {
+    writeStoreNow(store);
+  } else if (typeof window !== "undefined") {
+    flushTimer = window.setTimeout(() => {
+      flushTimer = undefined;
+      writeStoreNow(store);
+    }, 150);
+  } else {
+    writeStoreNow(store);
+  }
+}
+
+export function clearUserFavoriteSnapshots(userId: number | null | undefined): void {
+  if (!userId || !Number.isSafeInteger(userId) || userId <= 0) return;
+  const hadPending = cancelFlushTimer();
+  const store = load();
+  const suffix = `:user:${userId}`;
+  let changed = false;
+  for (const key of Object.keys(store.buckets)) {
+    if (key.endsWith(suffix)) {
+      delete store.buckets[key];
+      changed = true;
+    }
+  }
+  if (!changed && !hadPending) return;
+  writeStoreNow(store);
+}
+
+export function clearFavoriteSnapshots(): void {
+  cancelFlushTimer();
+  memory = { version: 2, buckets: {} };
+  lastWrite = 0;
+  try {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(STORAGE_KEYS.favoriteDetails);
+  } catch { /* ignore */ }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(FAVORITE_SNAPSHOTS_CLEARED_EVENT));
+  }
 }

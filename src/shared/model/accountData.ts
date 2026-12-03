@@ -4,6 +4,7 @@ import type { AccountHistoryItem, AccountIdentity, AccountInteractions, User } f
 import type { WatchProgress } from "./store";
 import { autoLineEnabled, pickLine, waitForPendingLinePick } from "../network/autoLine";
 import { STORAGE_KEYS } from "../storage/storage";
+import { clearUserFavoriteSnapshots } from "./favoriteDetailCache";
 import { tr } from "../i18n";
 
 type Kind = "video" | "post";
@@ -416,10 +417,16 @@ export function useAccountData(initialGuest: GuestData, saveGuest: (data: GuestD
     const nextData = resolveGuestData(nextId);
     s.data = nextData;
     // Initial cold-boot hydration from null -> first active source must not churn
-    // accountScope and double-fetch Home when no prior guest data was visible;
-    // any real switch between sources (or replacing non-empty guest data) bumps generation.
-    if (prevId !== null || (hasGuestData(prevData) && prevData !== nextData)) {
+    // generation so an in-flight initial readBoot() is never dropped by isCurrent(),
+    // while real switches between sources (prevId !== null) still bump generation.
+    if (prevId !== null) {
       s.generation++;
+      mutation.current++;
+      historyMutation.current++;
+      s.key = guestKeyFor(nextId);
+      pending.current.clear();
+      storageError.current = "";
+    } else if (hasGuestData(prevData) && prevData !== nextData) {
       mutation.current++;
       historyMutation.current++;
       s.key = guestKeyFor(nextId);
@@ -439,8 +446,10 @@ export function useAccountData(initialGuest: GuestData, saveGuest: (data: GuestD
   }, [setUser]);
   const logout = useCallback(async () => {
     const version = state.current!.generation;
+    const loggedOutUserId = state.current!.user?.id ?? null;
     await api.logout(state.current!.user ? identity() : undefined);
     if (!isCurrent(version)) throw new Error(tr("账号已切换"));
+    clearUserFavoriteSnapshots(loggedOutUserId);
     setUser(null); clearCredential();
   }, [setUser]);
   const mutate = (key: string, request: (auth: AccountIdentity) => Promise<unknown>, update: (data: AccountData) => AccountData) => {
