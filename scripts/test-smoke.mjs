@@ -31,6 +31,7 @@ const tests = [
   ["account-sync", "scripts/test-account-sync-empty-state.mjs"],
   ["favorite-status-counts", "scripts/test-favorite-status-counts.mjs"],
   ["i18n", "scripts/test-i18n.mjs"],
+  ["cross-origin-redirect", "scripts/test-cross-origin-redirect.mjs"],
 ];
 
 const failed = [];

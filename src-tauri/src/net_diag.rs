@@ -4,8 +4,8 @@
 //! handling stay separate from settings-only diagnostic reporting.
 
 use crate::net::{
-    base, build_client, env_proxy_set, get, gnome_proxy, proxy_active, proxy_override,
-    redact_proxy, system_proxy_enabled, ProxyRoute,
+    base, build_client, client_for_dns, env_proxy_set, err_text, gnome_proxy, proxy_active,
+    proxy_override, redact_proxy, system_proxy_enabled, ProxyRoute,
 };
 use crate::network_policy;
 use serde_json::{json, Value};
@@ -521,6 +521,75 @@ fn diag_runtime_json() -> Value {
     })
 }
 
+async fn diag_http_probe_with<F, Fut>(
+    cur: &str,
+    allowed_origins: &[String],
+    timeout: Duration,
+    strict: bool,
+    proxy_configured: bool,
+    mut next_hop_client: F,
+) -> Value
+where
+    F: FnMut(url::Url) -> Fut,
+    Fut: std::future::Future<Output = Result<(url::Url, std::sync::Arc<reqwest::Client>), String>>,
+{
+    let started = Instant::now();
+    let outcome: Result<Value, String> = tokio::time::timeout(timeout, async {
+        let mut next = network_policy::parse_target_with_mode(&format!("{cur}/"), strict)?;
+        for hop in 0..=5 {
+            let (target, http) = next_hop_client(next).await?;
+            let response = http
+                .get(target.clone())
+                .timeout(timeout)
+                .send()
+                .await
+                .map_err(|e| err_text(&e))?;
+            let status = response.status().as_u16();
+            if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+                return Ok(json!({
+                    "status": status,
+                    "proxy_configured": proxy_configured,
+                    "ms": started.elapsed().as_millis() as u64,
+                }));
+            }
+            if hop == 5 {
+                return Err("重定向次数超过限制".into());
+            }
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|h| h.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "重定向缺少有效 Location".to_string())?;
+            let redirected = network_policy::redirect_target_with_mode(&target, location, strict)?;
+            let next_origin = redirected.origin().ascii_serialization();
+            if !next_origin.is_empty() && !is_allowed_diag_origin(&next_origin, cur, allowed_origins) {
+                return Ok(json!({
+                    "status": status,
+                    "proxy_configured": proxy_configured,
+                    "ms": started.elapsed().as_millis() as u64,
+                    "cross_origin_redirect": true,
+                    "redirected_origin": next_origin,
+                }));
+            }
+            next = redirected;
+        }
+        Err("重定向次数超过限制".into())
+    })
+    .await
+    .unwrap_or_else(|_| Err("请求超时".to_string()));
+    match outcome {
+        Ok(report) => report,
+        Err(e) => json!({
+            "kind": crate::playback_log::error_kind(&e),
+            "error": e,
+            "proxy_configured": proxy_configured,
+            "ms": started.elapsed().as_millis() as u64,
+        }),
+    }
+}
+
 /// 网络自检：DNS / TCP / HTTP / 代理环境变量，用于远程定位「打不开」。
 ///
 /// 结论直接给在 `verdict` / `summary` / `advice` 里，用户复制出去就能看懂。
@@ -580,35 +649,20 @@ pub async fn diagnose() -> Value {
     // TCP 探测绕过应用 HTTP 代理；它的结果只表示 socket 直连路径，不代表 HTTP 路径。
     let tcp = tcp_probe(first_addr, Duration::from_secs(5)).await;
 
-    let started = Instant::now();
     let proxy_configured = url::Url::parse(&cur)
         .ok()
         .is_some_and(|target| proxy_active(&target));
-    let mut allowed_origins = crate::source::active_origins();
+    let mut allowed_origins = crate::source::active_allowed_origins();
     allowed_origins.extend(crate::lines::trusted_mirrors_snapshot());
-    let http = match get(&format!("{cur}/"), Duration::from_secs(20), None, None).await {
-        Ok(r) => {
-            let final_origin = r.url().origin().ascii_serialization();
-            let cross_origin_redirect = !final_origin.is_empty()
-                && !is_allowed_diag_origin(&final_origin, &cur, &allowed_origins);
-            let mut report = json!({
-                "status": r.status().as_u16(),
-                "proxy_configured": proxy_configured,
-                "ms": started.elapsed().as_millis() as u64,
-            });
-            if cross_origin_redirect {
-                report["cross_origin_redirect"] = json!(true);
-                report["redirected_origin"] = json!(final_origin);
-            }
-            report
-        }
-        Err(e) => json!({
-            "kind": crate::playback_log::error_kind(&e),
-            "error": e,
-            "proxy_configured": proxy_configured,
-            "ms": started.elapsed().as_millis() as u64,
-        }),
-    };
+    let http = diag_http_probe_with(
+        &cur,
+        &allowed_origins,
+        Duration::from_secs(20),
+        network_policy::strict_security(),
+        proxy_configured,
+        |next| async move { client_for_dns(next.as_str(), false).await },
+    )
+    .await;
 
     let (code, summary, advice) = verdict(&dns, &tcp, &http);
 
@@ -823,6 +877,165 @@ mod tests {
         let (code, summary, _) = verdict(&dns, &tcp, &http);
         assert_eq!(code, "http_status");
         assert!(summary.contains("503"));
+    }
+
+    #[tokio::test]
+    async fn diag_http_probe_stops_before_disallowed_redirect_and_allows_publish_origins() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let accepted_srv = Arc::clone(&accepted);
+        let serving = std::thread::spawn(move || {
+            for response in [
+                "HTTP/1.1 302 Found\r\nLocation: http://evil.timeout.invalid/ad\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 301 Moved Permanently\r\nLocation: http://publish.invalid/home\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                accepted_srv.fetch_add(1, Ordering::SeqCst);
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                }
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        let config = crate::proxy::Config::for_test("custom", &format!("http://{address}")).unwrap();
+        let dns = json!({ "count": 1, "has_fake_ip": false, "kinds": ["public"] });
+        let tcp = json!({ "ok": true });
+
+        let disallowed = diag_http_probe_with(
+            "http://origin-a.invalid",
+            &[],
+            Duration::from_secs(5),
+            true,
+            true,
+            |next| {
+                let config = config.clone();
+                async move {
+                    let route = ProxyRoute::for_config(&config, &next);
+                    let host = next.host_str().ok_or("missing host")?;
+                    let client = build_client(host, &[], &route)?;
+                    Ok((next, Arc::new(client)))
+                }
+            },
+        )
+        .await;
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+        assert_eq!(disallowed["status"], 302);
+        assert_eq!(disallowed["cross_origin_redirect"], true);
+        assert_eq!(disallowed["redirected_origin"], "http://evil.timeout.invalid");
+        let (code, summary, _) = verdict(&dns, &tcp, &disallowed);
+        assert_eq!(code, "cross_origin_redirect");
+        assert!(summary.contains("http://evil.timeout.invalid"));
+
+        let allowed = vec!["http://publish.invalid".to_string()];
+        let permitted = diag_http_probe_with(
+            "http://origin-a.invalid",
+            &allowed,
+            Duration::from_secs(5),
+            true,
+            true,
+            |next| {
+                let config = config.clone();
+                async move {
+                    let route = ProxyRoute::for_config(&config, &next);
+                    let host = next.host_str().ok_or("missing host")?;
+                    let client = build_client(host, &[], &route)?;
+                    Ok((next, Arc::new(client)))
+                }
+            },
+        )
+        .await;
+        assert_eq!(accepted.load(Ordering::SeqCst), 3);
+        assert_eq!(permitted["status"], 200);
+        assert!(permitted.get("cross_origin_redirect").is_none());
+        let (ok_code, _, _) = verdict(&dns, &tcp, &permitted);
+        assert_eq!(ok_code, "ok_proxy");
+        serving.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn diag_http_probe_rejects_missing_location_and_redirect_limit() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::sync::Arc;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let serving = std::thread::spawn(move || {
+            for response in [
+                "HTTP/1.1 307 Temporary Redirect\r\nLocation:   \r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 308 Permanent Redirect\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 308 Permanent Redirect\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 308 Permanent Redirect\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 308 Permanent Redirect\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 308 Permanent Redirect\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 308 Permanent Redirect\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                }
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        let config = crate::proxy::Config::for_test("custom", &format!("http://{address}")).unwrap();
+
+        let missing = diag_http_probe_with(
+            "http://origin-a.invalid",
+            &[],
+            Duration::from_secs(5),
+            true,
+            true,
+            |next| {
+                let config = config.clone();
+                async move {
+                    let route = ProxyRoute::for_config(&config, &next);
+                    let host = next.host_str().ok_or("missing host")?;
+                    let client = build_client(host, &[], &route)?;
+                    Ok((next, Arc::new(client)))
+                }
+            },
+        )
+        .await;
+        assert_eq!(missing["error"], "重定向缺少有效 Location");
+        assert_eq!(missing["kind"], "redirect_error");
+
+        let limited = diag_http_probe_with(
+            "http://origin-a.invalid",
+            &[],
+            Duration::from_secs(5),
+            true,
+            true,
+            |next| {
+                let config = config.clone();
+                async move {
+                    let route = ProxyRoute::for_config(&config, &next);
+                    let host = next.host_str().ok_or("missing host")?;
+                    let client = build_client(host, &[], &route)?;
+                    Ok((next, Arc::new(client)))
+                }
+            },
+        )
+        .await;
+        assert_eq!(limited["error"], "重定向次数超过限制");
+        assert_eq!(limited["kind"], "redirect_error");
+        serving.join().unwrap();
     }
 
     /// 手动跑：`cargo test --lib -- --ignored net_diag::tests::diag -- --nocapture`

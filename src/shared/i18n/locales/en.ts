@@ -1055,7 +1055,6 @@ const en: Record<string, string> = {
   "片源受限 ({0})": "Stream restricted ({0})",
   "片源异常 ({0})": "Stream error ({0})",
   "跨域跳转": "Cross-origin redirect",
-  "片源跨域跳转": "Stream cross-origin redirect",
   "日志设置尚未就绪": "Log settings are not ready yet",
   "尚无诊断日志，请开启后复现问题": "No diagnostic log yet. Turn it on and reproduce the issue",
   "{0} 秒后跳过片尾": "Skipping outro in {0}s",
