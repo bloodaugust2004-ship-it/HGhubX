@@ -127,7 +127,7 @@ export default function PlaybackWheelDial({
   const pointer = pointerAngle !== null ? wheelDialPoint(pointerAngle, WHEEL_INNER_RADIUS + 4) : null;
 
   return (
-    <div className="playback-wheel-dial-surface" style={style}>
+    <div className="playback-wheel-dial-surface" data-high-transparency={transparency >= 90 || undefined} style={style}>
       <svg className="playback-wheel-sectors" viewBox={`0 0 ${WHEEL_DIAL_VIEWBOX} ${WHEEL_DIAL_VIEWBOX}`} aria-hidden="true">
         {sectors.map(sector => (
           <path

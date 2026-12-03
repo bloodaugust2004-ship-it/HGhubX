@@ -129,9 +129,10 @@
   pointer-events: none;
 }
 
-/* 字体描边与深度阴影：确保在任何亮色或复杂视频背景下清晰可读 */
 .playback-wheel-slot,
 .playback-wheel-center {
+  --wheel-label-ink: #fff;
+  --wheel-label-shadow: rgba(0, 0, 0, .86);
   position: absolute;
   transform: translate(-50%, -50%);
   display: flex;
@@ -145,26 +146,37 @@
   line-height: 1.15;
   pointer-events: none;
   color: #ffffff;
-  text-shadow:
-    -1px -1px 0 rgba(0, 0, 0, 0.95),
-    1px -1px 0 rgba(0, 0, 0, 0.95),
-    -1px 1px 0 rgba(0, 0, 0, 0.95),
-    1px 1px 0 rgba(0, 0, 0, 0.95),
-    0 1px 3px rgba(0, 0, 0, 0.95),
-    0 2px 6px rgba(0, 0, 0, 0.85);
-  -webkit-text-stroke: 0.35px rgba(0, 0, 0, 0.85);
   transition: transform .12s ease, color .12s ease;
 }
 
+.theme-light .playback-wheel-slot,
+.theme-light .playback-wheel-center {
+  --wheel-label-ink: var(--p-on);
+  --wheel-label-shadow: rgba(255, 255, 255, .76);
+}
+
 .playback-wheel-slot[data-selected="true"] {
+  --wheel-label-ink: var(--p-on-primary, #fff);
+  --wheel-label-shadow: rgba(255, 255, 255, .68);
   color: var(--p-on-primary, #ffffff);
-  text-shadow:
-    -1px -1px 0 rgba(0, 0, 0, 0.95),
-    1px -1px 0 rgba(0, 0, 0, 0.95),
-    -1px 1px 0 rgba(0, 0, 0, 0.95),
-    1px 1px 0 rgba(0, 0, 0, 0.95),
-    0 0 10px var(--p-primary);
   transform: translate(-50%, -50%) scale(1.12);
+}
+
+.theme-light .playback-wheel-slot[data-selected="true"] {
+  --wheel-label-shadow: rgba(0, 0, 0, .86);
+}
+
+.playback-wheel-slot-label,
+.playback-wheel-center > span:last-child,
+.playback-wheel-center > strong,
+.playback-wheel-step {
+  color: var(--wheel-label-ink);
+}
+
+.playback-wheel-center > span:last-child,
+.playback-wheel-center > strong,
+.playback-wheel-step {
+  text-shadow: 0 1px 2.5px var(--wheel-label-shadow);
 }
 
 .playback-wheel-slot-label {
@@ -172,6 +184,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* 先按原宽度裁切字形，再加柔影，避免影子被裁成硬边。 */
+  text-shadow: none;
+  filter: drop-shadow(0 1px 1.25px var(--wheel-label-shadow));
 }
 
 .playback-wheel-center {
@@ -213,10 +228,12 @@
   display: inline-flex;
   flex: none;
   line-height: 1;
+  color: var(--wheel-label-ink, inherit);
 }
 
-.playback-wheel-glyph svg {
-  filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.95)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
+/* 玻璃几乎全透时留一条不模糊的细边，避免白色图标融进亮画面。 */
+.playback-wheel-dial-surface[data-high-transparency="true"] .playback-wheel-glyph svg {
+  filter: drop-shadow(0 1px 0 var(--wheel-label-shadow));
 }
 
 .playback-wheel-glyph--reverse {
@@ -256,13 +273,7 @@
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   z-index: 52;
-  text-shadow:
-    -1px -1px 0 rgba(0, 0, 0, 0.95),
-    1px -1px 0 rgba(0, 0, 0, 0.95),
-    -1px 1px 0 rgba(0, 0, 0, 0.95),
-    1px 1px 0 rgba(0, 0, 0, 0.95),
-    0 1px 3px rgba(0, 0, 0, 0.95);
-  -webkit-text-stroke: 0.35px rgba(0, 0, 0, 0.85);
+  text-shadow: none;
   animation: playback-wheel-pop .12s ease-out both;
 }
 
@@ -271,8 +282,6 @@
   color: rgba(255, 255, 255, 0.85);
   margin-left: 2px;
   font-weight: 600;
-  text-shadow: 0 1px 2px #000;
-  -webkit-text-stroke: 0.2px #000;
 }
 
 @media (prefers-reduced-motion: reduce) {
