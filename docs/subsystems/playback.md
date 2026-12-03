@@ -31,6 +31,9 @@
   [`mediaTransport.ts`](../../src/features/playback/mediaTransport.ts)、
   [`mediaErrors.ts`](../../src/features/playback/mediaErrors.ts)、
   [`AmbientGlow.tsx`](../../src/features/playback/AmbientGlow.tsx)、
+  [`PictureEnhancementCanvas.tsx`](../../src/features/playback/PictureEnhancementCanvas.tsx)、
+  [`PictureEnhanceSetting.tsx`](../../src/features/playback/PictureEnhanceSetting.tsx)、
+  [`SuperResolutionCanvas.tsx`](../../src/features/playback/SuperResolutionCanvas.tsx)、
   [`balanceVolume.ts`](../../src/features/playback/balanceVolume.ts)、
   [`nextEpisodePreheat.ts`](../../src/features/playback/nextEpisodePreheat.ts)、
   [`useNextEpisodePrefetch.ts`](../../src/features/feed/useNextEpisodePrefetch.ts)。
@@ -47,9 +50,9 @@
 1. Feed 与 TV `PlayerPage`（[`src/tv/PlayerPage.tsx`](../../src/tv/PlayerPage.tsx)）通过 `api.play(id, ep)` 取得 `streams.main`、旧字段 `video_url`，或仅存在 HEVC 时的
    `streams.hevc`/`video_url_hevc` 回退；`preferHevc`（TV 端为 `quality === "hevc"`）且存在 `streams.hevc` 时优先 HEVC，当 HEVC 播放报错且存在不同的 `streams.main` 时自动回退到默认线路并将偏好持久化为非 HEVC，避免不支持 HEVC 解码的设备卡在报错页（#286）。`playbackSource` 根据流类型把地址包裹到本地协议：外链路径为 `.mp4`／`.m4v`／`.webm`／`.mov`／`.ogv`，或非 `.m3u8`/`.m3u` 且活动源仅声明 `mp4`（`mp4 && !hls`）时，转成 `${LOCAL}/seg?u=...` 直通原生 `<video>`；其余走 `${LOCAL}/hls?u=...`；已经是 `/hls`、`/seg` 的本地地址不会被重复包裹。
 2. `VideoSurface` 在 `Hls.isSupported()` 且不是直通 `/seg` 时创建 hls.js；
-   否则进入原生 `<video>`。iOS 原生传输调用 `media_http_origin`，把能力前缀拼到
+   否则进入原生 `<video>`（`connectNativeMedia` 在写入 `video.src` 前设置 `crossOrigin="anonymous"`，`<video>` 在非 `isLinuxWebKit` 环境默认带 `crossOrigin="anonymous"`，让 `/seg` MP4 与 iOS `media_http_origin` 具备同源级 CORS 采样权限，避免 WebGL `texImage2D` 触发 `SecurityError`）。iOS 原生传输调用 `media_http_origin`，把能力前缀拼到
    `127.0.0.1` 的 `/hls`/`/seg` 路由；Linux 的 `LOCAL` 固定为
-   `http://127.0.0.1:17650`，由 GStreamer 直接取 HLS。
+   `http://127.0.0.1:17650`，由 GStreamer 直接取 HLS（`isLinuxWebKit` 省略 `crossOrigin`）。
 3. hls.js 使用 `autoStartLoad: false`，在 `MANIFEST_PARSED` 后按
    `startPosition`/`resume` 调 `startLoad`。`FRAG_BUFFERED` 清空恢复计数和错误；
    `ERROR` 只把 fatal network/media 交给 `createHlsRecovery`；后端媒体下载受 22 秒总墙钟上限约束（严格低于 Android wry 30 秒自定义协议通道超时），上游返回终止型 `403`/`404`/`410`/`451` 或超时（映射为 `504`）时，本地代理（`media/mod.rs`）原样透传状态码；其中 `403`/`451` 与清单 `504` 超时由 `createHlsRecovery` 立即快速失败并通过 `hlsErrorMessage` 给出地区/网络限制提示，`404`/`410` 仍按有上限 4 次恢复并在最终失败后提示资源失效。
@@ -144,11 +147,12 @@
 - Duo 内屏的右侧面板保持固定内容宽度，开合与视频区域同步；收起时内容随面板退场，但立即停止接收点按和返回操作。旋转或开启系统「减少动态效果」时不播放侧栏过渡。「更多」中的「播放设置」仍是独立弹层，避开系统安全区与侧栏，书本半折时留在折痕右侧；窄栏中的「画面尺寸」可换行，设置列表可滚动。
 - Duo 原生折痕区域优先于 WebKit 信号。横向折痕启用上屏视频和下屏播控，竖向折痕保留左右布局；画面和控件使用折痕的实际边界。iOS 开启「播放诊断日志」后，前台播放心跳额外记录视频帧提交、解码（若系统提供）与掉帧计数；布局日志记录 Duo 姿态。帧回调只能证明视频帧已提交给合成器，最终画面以真机录屏为准。
 - 标准版与 TV 的「画面增强」共用 [`PictureEnhancementCanvas`](../../src/features/playback/PictureEnhancementCanvas.tsx)，
-  每帧仅执行一次自适应锐化，低分辨率同时适度放大。启用时先显示原画，根据视频的实际帧率采样，增强输出持续跟上才显示增强画面。
-  WebGL 2 用同步对象，WebGL 1 用可用的异步查询扩展，每次最多提交一帧。缺少可靠的视频帧回调或 GPU 完成信号、
-  遇到纹理错误或跟不上播放时，当前播放会话只显示原画并停止增强工作。回退跨旋转、折叠、快进和暂时失活保留，
-  切集或用户主动关闭再开启可重新判定。尺寸只按源视频分配，折叠和旋转由显示端适配。
-  Linux WebKitGTK 沿用原画，避开该宿主已有的硬件视频取帧兼容问题。标准版强度控制锐化幅度，TV 使用标准强度。
+  每帧仅执行一次自适应锐化（片元着色器在支持 `GL_FRAGMENT_PRECISION_HIGH` 的设备上使用 `highp float`），低分辨率同时适度放大。启用时先显示原画，根据 `mediaTime` 结合 `playbackRate` 校准并持续平滑源帧间隔 `frameMs`，增强输出持续跟上才显示增强画面并递增 `dataset.frames`。
+  WebGL 2 用同步对象，WebGL 1 用可用的异步查询扩展，每次最多提交一帧。看门狗与渲染回调在超时或预算判定前先 `poll()` GPU 完成信号、在成功完成帧时清零连续超时计数 `late`，并遵守 `!video.ended`；缺少可靠的视频帧回调或 GPU 完成信号、
+  遇到纹理错误或跟不上播放时，当前播放会话只显示原画并停止增强工作（同时调用 `WEBGL_lose_context.loseContext()` 并归零 `canvas` 尺寸释放上下文与显存）。仅 `emptied`（及视频 `0×0` 尺寸）重置校准到 `probing`；`ratechange` 按倍速比缩放 `frameMs` 保持增强连续，`seeking` 暂隐而在 `seeked`（含暂停态同帧 `rAF` 重绘）立即恢复、`pause`/`waiting`/`ended`/`document.hidden` 或宿主零尺寸期间停止 `setInterval` 与 `rVFC` 定时器并在恢复后重新校准/续接，不再因常规交互触发 2 秒重采样闪烁。
+  `VideoSurface` 宿主容器自带内联 `position: relative; isolation: isolate; width: 100%; height: 100%; z-index: 0`（`<video>` `z-index: 1`），TV 版 `src/tv/tv.css` 补充 `.relative`/`.isolate`/`.w-full`/`.h-full` 且 `src/tv/player/player.css` 显式规定 `.tv-player-surface`（1）、`.tv-player-controls`（2）、`.tv-player-loading`/`.tv-player-message`（3）、`.tv-player-notice`（4）、`.tv-player-outro-bar`（5）层级，保证无 Tailwind 的 TV 端不会让增强画布盖住播控界面。
+  [`isPictureEnhanceSupported()`](../../src/shared/api/api.ts)（`!isLinuxWebKit`）在 Linux WebKitGTK 上跳过增强渲染并隐藏标准版与 TV 设置页开关（保留既有本地偏好不删）。标准版强度控制锐化幅度，TV 使用标准强度。
+  隐藏 `?sr=` 测试态使用的 [`SuperResolutionCanvas`](../../src/features/playback/SuperResolutionCanvas.tsx) 在默认 `preserveDrawingBuffer: false` 下，当 `checkRender()` 将画布从隐藏切为 `display: block` 时会在同一 `rAF` 合成周期立即重绘，且 `draw()` 仅在画布可见且同帧时跳过暂停重绘。
   这些变化只影响画面输出，本地播放诊断可记录增强启用、回退及其原因。
 - 手动点「全屏」与系统旋转都以已经激活的剧集为锚点，不提交旋转、回弹或尚未落定的列表滑动
   （#350、#337）。进出移动沉浸全屏与桌面窗口全屏都会取消待定切剧；Windows 仍走原生窗口全屏，
@@ -186,6 +190,8 @@ pnpm build
 pnpm test:playback-lock
 pnpm test:playback --scenarios seek,legacy,lifecycle,gesture,proxy,portrait-fit,ios-native,recovery,review,tv
 pnpm test:playback --scenarios fullscreen-identity
+pnpm test:playback --scenarios super-resolution,super-resolution-2x,super-resolution-detail
+node scripts/test-picture-enhancement.mjs
 node scripts/test-ios-native-media.mjs
 node scripts/test-mobile-orientation.mjs
 cargo test --manifest-path src-tauri/Cargo.toml --lib
@@ -200,6 +206,6 @@ iOS WKWebView、Android WebView、Linux GStreamer 的实机矩阵。`test:ios-na
 `fullscreen-identity` 属于标准版 CI 核心分片：从第 2 条视频验证手动全屏前的过时滚动偏移、
 CSS 横屏到系统横屏、自动旋转回合和退出时的列表重锚；Windows 分支验证窗口全屏调用、
 活动条目的可见性与全屏合成样式，不验证 WebView2 硬件叠加层。
-`tv` 场景入口是 `scripts/test-tv-remote.mjs`（mock Tauri IPC、真实 TV bootstrap）。视口 resize 后
+`tv` 场景入口是 `scripts/test-tv-remote.mjs`（mock Tauri IPC、真实 TV bootstrap，含 `picture-enhancement-tv-stacking` 验证 TV 端 `isolate` 分层、`/seg` `crossOrigin="anonymous"` 与增强画布持续出帧）。视口 resize 后
 必须等焦点提交并断言 `activeElement` 命中目标控件（未命中重试一次），再读焦点派生样式；
 不得在与 resize 同一次 evaluate 里同步断言 `:focus` 样式。

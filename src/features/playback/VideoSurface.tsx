@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useImperativeHandle, useRef, forwardRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
 import Hls from "hls.js";
-import { isLinuxWebKit, isMobile, platform } from "../../shared/api/api";
+import { isLinuxWebKit, isMobile, isPictureEnhanceSupported, platform } from "../../shared/api/api";
 import { PageCoveredContext } from "../../shared/model/pageVisibility";
 import { connectNativeMedia, playbackSource } from "./mediaTransport";
 import { hlsErrorMessage, mediaErrorMessage } from "./mediaErrors";
@@ -121,7 +121,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     enhancementSession.current = { key: measurementKey, enabled: enhanceEnabled, bypass: false };
   }
   // WebKitGTK's hardware-decoded surfaces are unsafe to sample on affected drivers.
-  const showEnhancement = enhanceEnabled && !querySuperResolution && !isLinuxWebKit;
+  const showEnhancement = enhanceEnabled && !querySuperResolution && isPictureEnhanceSupported();
   const [PictureEnhancementCanvas, setPictureEnhancementCanvas] = useState<PictureEnhancementComponent | null>(null);
   useEffect(() => {
     if (!active || !showEnhancement || PictureEnhancementCanvas) return;
@@ -420,7 +420,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     : null;
 
   return (
-    <div ref={hostRef} className="relative isolate h-full w-full">
+    <div ref={hostRef} className="relative isolate h-full w-full" style={{ position: "relative", isolation: "isolate", width: "100%", height: "100%", zIndex: 0 }}>
       {showAmbientGlow && active && <AmbientGlow videoRef={videoRef} active={active} />}
       {PictureEnhancementCanvas && showEnhancement && active && !suspended && (
         <PictureEnhancementCanvas key={measurementKey} videoRef={videoRef} fit={fit} strength={enhanceStrength}
@@ -439,12 +439,13 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
         }}
         poster={poster}
         playsInline
+        crossOrigin={isLinuxWebKit ? undefined : "anonymous"}
         preload={active ? "auto" : "metadata"}
         muted={muted}
         loop={loop}
         onClick={onClick}
         className={`relative z-[1] w-full h-full ${showAmbientGlow ? "bg-transparent" : "bg-black"} ${fit === "cover" ? "object-cover" : "object-contain"} ${className}`}
-        style={fadeIn ? { opacity: ready ? 1 : 0, transition: "opacity .35s" } : undefined}
+        style={{ zIndex: 1, ...(fadeIn ? { opacity: ready ? 1 : 0, transition: "opacity .35s" } : undefined) }}
         onLoadedData={(e) => {
           const v = e.target as HTMLVideoElement;
           setReady(true);
