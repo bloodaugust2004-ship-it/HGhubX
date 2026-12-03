@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { LOCAL, platform, playlist } from "../../shared/api/api";
+import { isLinuxWebKit, LOCAL, platform, playlist } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 
 type PlaybackSource = { engine: "hls.js" | "native"; url: string; route: string };
@@ -36,6 +36,8 @@ export function connectNativeMedia(video: HTMLVideoElement, source: PlaybackSour
   clear();
   const attach = (url: string) => {
     if (!current()) return;
+    if (isLinuxWebKit) video.removeAttribute("crossorigin");
+    else video.crossOrigin = "anonymous";
     video.src = url;
     callbacks.onReady();
   };

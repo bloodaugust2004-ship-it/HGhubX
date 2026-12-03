@@ -58,7 +58,7 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    无原生支持时沿用 WebKit 的视口分段与原有尺寸判断。
 2. 默认关闭 WKWebView 的文本交互和链接预览，消除长按快进时的系统放大镜/预览；输入框聚焦时
    前端调 `set_text_interaction(true)`，失焦再关闭。这个开关是 UIKit 级别的，不能用 CSS 替代。
-3. `VideoSurface` 在 iOS 上不使用 `hg://`，而是先调 `media_http_origin()`。后端在第一次请求时
+3. `VideoSurface` 在 iOS 上不使用 `hg://`，而是先调 `media_http_origin()`，并在 `connectNativeMedia` 赋值 `video.src` 前设置 `crossOrigin="anonymous"`（与 `ios_media_http` 的 CORS 校验/响应头配合支持 WebGL 采样）。后端在第一次请求时
    绑定 `127.0.0.1:0`，生成 32 字节随机 capability，返回
    `http://127.0.0.1:<port>/<capability>`；URL 必须带这个前缀，Host 必须精确等于该端口，
    只接受 `GET/HEAD`、`/hls`、`/seg`。最多 24 个连接、16 KiB 头和 64 个 header，读头 5 秒、
@@ -93,7 +93,7 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    Windows `ContainsFullScreenElementChanged` 行为）。`media::LOCAL_ORIGIN` 在这里等于
    `http://127.0.0.1:17650`，与前端 `LOCAL` 必须同步修改。
 4. Linux bundling 发布 deb 与 rpm，依赖 GStreamer base/good/bad/ugly/libav/vaapi 和
-   `intel-media-va-driver`。
+   `intel-media-va-driver`。`isPictureEnhanceSupported()` 与 `isAmbientGlowSupported()` 在 `isLinuxWebKit` 上均返回 `false`，设置页隐藏对应开关且 `<video>` 不加 `crossOrigin`（保留已保存偏好不删除）。
 
 ### Windows
 

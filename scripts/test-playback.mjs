@@ -726,6 +726,108 @@ async function episodeToastChecks(page, dir) {
   return { stageDropped: audit.stageDropped, portraitFlashes: audit.portraitToasts.length, boundaryReplaces: true, rotatedBottom: true, noPortraitEpisodeBadge: true, host: "rotated-stage", pauseHint: { text: pauseHintText, sticky: true, dismissOnResume: true, rotatedBottom: true }, text: (await lastToast.innerText().catch(() => "当前已是最后一集")).trim(), box: lastBox, portraitAfterExit };
 }
 
+async function assertCanvasHasRenderedPixels(page, selector, label) {
+  let clip = null;
+  try {
+    clip = await page.evaluate(sel => new Promise(resolve => {
+      const canvas = document.querySelector(sel);
+      if (!(canvas instanceof HTMLCanvasElement) || getComputedStyle(canvas).display === "none" || canvas.width <= 0 || canvas.height <= 0) {
+        resolve(null);
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      const left = Math.max(0, Math.ceil(rect.left));
+      const top = Math.max(0, Math.ceil(rect.top));
+      const right = Math.min(window.innerWidth, Math.floor(rect.right));
+      const bottom = Math.min(window.innerHeight, Math.floor(rect.bottom));
+      const rawW = right - left;
+      const rawH = bottom - top;
+      if (rawW <= 0 || rawH <= 0) {
+        resolve(null);
+        return;
+      }
+      const saved = [];
+      const overrideStyle = (el, prop, val) => {
+        saved.push({
+          el,
+          prop,
+          value: el.style.getPropertyValue(prop),
+          priority: el.style.getPropertyPriority(prop),
+        });
+        el.style.setProperty(prop, val, "important");
+      };
+      overrideStyle(document.documentElement, "background", "#000000");
+      let node = canvas;
+      while (node && node !== document.documentElement) {
+        if (node !== canvas) overrideStyle(node, "background", "#000000");
+        const parent = node.parentElement;
+        if (parent) {
+          for (const sib of parent.children) {
+            if (sib !== node && sib instanceof HTMLElement) {
+              overrideStyle(sib, "visibility", "hidden");
+            }
+          }
+        }
+        node = parent;
+      }
+      window.__peRestoreIsolation = () => {
+        for (let i = saved.length - 1; i >= 0; i -= 1) {
+          const { el, prop, value, priority } = saved[i];
+          if (value) el.style.setProperty(prop, value, priority);
+          else el.style.removeProperty(prop);
+        }
+      };
+      const insetX = rawW > 4 ? 1 : 0;
+      const insetY = rawH > 4 ? 1 : 0;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        resolve({
+          x: left + insetX,
+          y: top + insetY,
+          width: rawW - insetX * 2,
+          height: rawH - insetY * 2,
+        });
+      }));
+    }), selector);
+    assert.ok(clip && clip.width > 0 && clip.height > 0, `${label} visible clip must be non-empty: ${JSON.stringify(clip)}`);
+    const png = await page.screenshot({ clip });
+    const stats = await page.evaluate(dataUrl => new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const probe = document.createElement("canvas");
+        probe.width = img.width;
+        probe.height = img.height;
+        const ctx = probe.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const { data } = ctx.getImageData(0, 0, probe.width, probe.height);
+        let nonBlack = 0;
+        const colors = new Set();
+        const stride = Math.max(1, Math.floor((probe.width * probe.height) / 4000));
+        for (let i = 0; i < probe.width * probe.height; i += stride) {
+          const idx = i * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const a = data[idx + 3];
+          if (a > 0 && (r > 12 || g > 12 || b > 12)) nonBlack += 1;
+          colors.add(`${r >> 4},${g >> 4},${b >> 4}`);
+        }
+        resolve({ width: probe.width, height: probe.height, nonBlack, distinctColors: colors.size });
+      };
+      img.onerror = () => reject(new Error("Failed to decode canvas screenshot"));
+      img.src = dataUrl;
+    }), `data:image/png;base64,${png.toString("base64")}`);
+    assert.ok(stats.width > 0 && stats.height > 0, `${label} screenshot must be non-empty: ${JSON.stringify(stats)}`);
+    assert.ok(stats.nonBlack > 0, `${label} must render non-black pixels: ${JSON.stringify(stats)}`);
+    assert.ok(stats.distinctColors > 1, `${label} must not render a solid flat frame: ${JSON.stringify(stats)}`);
+    return stats;
+  } finally {
+    await page.evaluate(() => {
+      window.__peRestoreIsolation?.();
+      delete window.__peRestoreIsolation;
+    }).catch(() => {});
+  }
+}
+
 // The player preference enables the common renderer. The original video is
 // still available when graphics are unavailable or the preference is off.
 
@@ -750,10 +852,14 @@ async function superResolutionChecks(page, dir) {
     video.playbackRate = 1;
     await video.play().catch(() => {});
   });
-  await page.waitForFunction(() => document.querySelector("canvas[data-picture-enhancement]")?.dataset.pictureEnhancement === "enhanced");
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector("canvas[data-picture-enhancement]");
+    return canvas?.dataset.pictureEnhancement === "enhanced" && Number(canvas.dataset.frames || 0) > 0;
+  });
   const on = await page.locator(".hg-super-resolution-canvas").evaluate(canvas => ({
     width: canvas.width,
     height: canvas.height,
+    frames: Number(canvas.dataset.frames || 0),
     active: getComputedStyle(canvas).display,
   }));
   const source = await page.locator("video").evaluate(video => ({ width: video.videoWidth, height: video.videoHeight }));
@@ -763,13 +869,51 @@ async function superResolutionChecks(page, dir) {
     return info ? gl?.getParameter(info.UNMASKED_RENDERER_WEBGL) : "unknown";
   });
   assert.ok(on.width > source.width && on.height > source.height, `Super resolution must upscale: ${JSON.stringify({ source, on })}`);
+  assert.ok(on.frames > 0, `Picture enhancement must count rendered frames: ${JSON.stringify(on)}`);
   assert.equal(on.active, "block", "Super resolution canvas must be visible when active");
+  const fpsStarted = Date.now();
+  const framesStarted = on.frames;
   await page.waitForTimeout(1500);
+  const framesAfter = await page.locator(".hg-super-resolution-canvas").evaluate(canvas => Number(canvas.dataset.frames || 0));
+  const fps = Math.round(((framesAfter - framesStarted) * 1000) / Math.max(1, Date.now() - fpsStarted) * 10) / 10;
+  if (!(framesAfter > framesStarted && fps >= 5)) {
+    const modeLogs = (await getLogs(page)).filter(l => l.event === "picture_enhancement.mode");
+    assert.fail(`Picture enhancement must sustain output fps: ${JSON.stringify({ framesStarted, framesAfter, fps, modeLogs })}`);
+  }
   assert.equal(await page.locator(".hg-super-resolution-canvas").getAttribute("data-picture-enhancement"), "enhanced", "The supported enhancement path must sustain playback");
+
+  // ratechange must keep enhancement active without re-probing.
+  await page.evaluate(() => { document.querySelector("video").playbackRate = 2; });
+  await page.waitForTimeout(300);
+  const afterRate = await page.locator(".hg-super-resolution-canvas").evaluate(canvas => ({
+    mode: canvas.dataset.pictureEnhancement,
+    display: getComputedStyle(canvas).display,
+    frames: Number(canvas.dataset.frames || 0),
+  }));
+  assert.equal(afterRate.mode, "enhanced", "ratechange must not drop picture enhancement back to probing");
+  assert.equal(afterRate.display, "block", "ratechange must keep enhanced canvas visible");
+  assert.ok(afterRate.frames > framesAfter, `ratechange must continue advancing enhanced frames: ${JSON.stringify({ framesAfter, afterRate })}`);
+  await page.evaluate(() => { document.querySelector("video").playbackRate = 1; });
+
+  // Pause + seek must redraw the paused seeked frame without re-probing.
+  const framesBeforeSeek = afterRate.frames;
+  await page.evaluate(() => {
+    const video = document.querySelector("video");
+    video.pause();
+    video.currentTime = Number.isFinite(video.duration) ? Math.min(6, video.duration * 0.5) : 6;
+  });
+  await page.waitForFunction(prev => {
+    const video = document.querySelector("video");
+    const canvas = document.querySelector(".hg-super-resolution-canvas");
+    return Boolean(video && !video.seeking && canvas && canvas.dataset.pictureEnhancement === "enhanced"
+      && getComputedStyle(canvas).display === "block" && Number(canvas.dataset.frames || 0) > prev);
+  }, framesBeforeSeek);
   const captureTime = await page.locator("video").evaluate(video => video.currentTime);
   await page.screenshot({ path: join(dir, "super-resolution-on.png") });
   await page.evaluate(() => { document.querySelector("video").style.visibility = "hidden"; });
+  await page.waitForTimeout(150);
   await page.screenshot({ path: join(dir, "super-resolution-canvas-only.png") });
+  const canvasPixels = await assertCanvasHasRenderedPixels(page, ".hg-super-resolution-canvas", "picture enhancement canvas");
   await page.evaluate(() => { document.querySelector("video").style.visibility = ""; });
 
   await loadPlayer(page);
@@ -793,7 +937,7 @@ async function superResolutionChecks(page, dir) {
   await page.waitForFunction(() => document.querySelector("canvas[data-picture-enhancement]")?.dataset.pictureEnhancement === "original");
   assert.equal(await page.locator(".hg-super-resolution-canvas").isVisible(), false, "The renderer must leave the original video visible without WebGL");
   await page.screenshot({ path: join(dir, "super-resolution-fallback.png") });
-  return { source, on, gpu, fallback: true };
+  return { source, on, fps, canvasPixels, gpu, fallback: true };
 }
 
 async function superResolutionQualityChecks(page, dir, variant = "fsr", detailGain = 1, portraitContrast = 0, deblock = 0, grain = 0, faceMask = 0) {
@@ -846,11 +990,17 @@ async function superResolutionQualityChecks(page, dir, variant = "fsr", detailGa
     video.pause();
     video.currentTime = Number.isFinite(video.duration) ? Math.min(6, video.duration * 0.5) : 6;
   });
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => {
+    const video = document.querySelector("video");
+    const canvas = document.querySelector(".hg-super-resolution-canvas");
+    return Boolean(video && !video.seeking && canvas && canvas.dataset.active === "on" && getComputedStyle(canvas).display === "block");
+  });
+  await page.waitForTimeout(200);
   await page.screenshot({ path: join(dir, `super-resolution-2x-${variant}-on.png`) });
   await page.evaluate(() => { document.querySelector("video").style.visibility = "hidden"; });
   await page.waitForTimeout(150);
   await page.screenshot({ path: join(dir, `super-resolution-2x-${variant}-canvas-only.png`) });
+  const qualityPixels = await assertCanvasHasRenderedPixels(page, ".hg-super-resolution-canvas", `super resolution 2x ${variant} canvas`);
   await page.evaluate(() => { document.querySelector("video").style.visibility = ""; });
 
   await loadPlayer(page);
@@ -871,7 +1021,7 @@ async function superResolutionQualityChecks(page, dir, variant = "fsr", detailGa
   await page.waitForTimeout(500);
   assert.equal(await page.locator(".hg-super-resolution-canvas").count(), 0, "2x native path must not create a canvas");
   await page.screenshot({ path: join(dir, "super-resolution-2x-off.png") });
-  return { source, on, quality: true, test_ui_removed: true };
+  return { source, on, quality: true, qualityPixels, test_ui_removed: true };
 }
 
 async function ambientGlowChecks(page) {

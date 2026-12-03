@@ -30,6 +30,7 @@ const tests = [
   ["profile-nav-reset", "scripts/test-profile-nav-reset.mjs"],
   ["account-sync", "scripts/test-account-sync-empty-state.mjs"],
   ["favorite-status-counts", "scripts/test-favorite-status-counts.mjs"],
+  ["picture-enhancement", "scripts/test-picture-enhancement.mjs"],
   ["i18n", "scripts/test-i18n.mjs"],
 ];
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, APP_VERSION, hostOf, type CacheStatsReport, type LineState, type LineItem, type PairedPeerSummary, type ProxyState, type SourceStateSnapshot } from "../shared/api/api";
+import { api, APP_VERSION, hostOf, isPictureEnhanceSupported, type CacheStatsReport, type LineState, type LineItem, type PairedPeerSummary, type ProxyState, type SourceStateSnapshot } from "../shared/api/api";
 import { autoLineEnabled, setAutoLine, pickLine } from "../shared/network/autoLine";
 import { useContentPreferences } from "../shared/model/contentPreferences";
 import { UsageAgreementText } from "../shared/ui/UsageAgreement";
@@ -126,7 +126,7 @@ export default function SettingsPage(){
           <h3>默认清晰度</h3>
           <div className="tv-options" data-tv-region="default-quality">{(["main","hevc"] as const).map(quality=><button key={quality} role="radio" aria-checked={playback.quality===quality} data-tv-focus={`quality-${quality}`} onClick={()=>{try{setPlaybackPreferences({quality});}catch(e){setMessage(String(e));}}}>{quality==="main"?"标准":"高清 HEVC（如有）"}</button>)}</div>
         </div>
-        <div className="tv-pref-card tv-pref-toggle-row" data-tv-region="picture-enhancement-toggle">
+        {isPictureEnhanceSupported() && <div className="tv-pref-card tv-pref-toggle-row" data-tv-region="picture-enhancement-toggle">
           <h3 id="tv-picture-enhancement-label">画面增强</h3>
           <button
             role="switch"
@@ -138,7 +138,7 @@ export default function SettingsPage(){
               catch (error) { setMessage(String(error)); }
             }}
           >{playback.pictureEnhancement ? "开启" : "关闭"}</button>
-        </div>
+        </div>}
         <div className="tv-pref-card tv-pref-toggle-row" data-tv-region="autoplay-toggle">
           <div className="tv-pref-toggle-copy">
             <h3>作品内自动续集</h3>
