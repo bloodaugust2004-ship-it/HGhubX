@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api, isMobile,
-  type SourceStateSnapshot, type SubscriptionPreview, type SubscriptionSiteInput,
+  type InstalledSourceSummary, type SourceStateSnapshot, type SubscriptionPreview, type SubscriptionSiteInput,
 } from "../../shared/api/api";
 import { formatSourceImportError } from "../../shared/api/errorFormat";
 import { useStore } from "../../shared/model/store";
@@ -9,14 +9,14 @@ import { Button, Input, Surface, TextArea } from "../../shared/ui/ios/controls";
 import { Modal, Sheet } from "../../shared/ui/ui";
 import { IBack, ICheck, IClose, ILink, IPin, IRefresh, IScan } from "../../shared/ui/icons";
 import { getLocale, tr } from "../../shared/i18n";
-import { pasteText } from "../../shared/lib/clipboard";
+import { copyText, pasteText } from "../../shared/lib/clipboard";
 import { buildDemoOfflinePackageJson, isDemoOfflineSource } from "../../shared/lib/demoSource";
 import { STORAGE_KEYS } from "../../shared/storage/storage";
 import SourceCheckbox from "./SourceCheckbox";
 import { SourceGroupsPanel, SourceOrganizationFields } from "./SourceOrganizationPanel";
 import { SourceSelect } from "./SourceSelect";
 import {
-  EMPTY_ORGANIZATION, filterOrganizedSources, organizationEntry, readSourceOrganization,
+  EMPTY_ORGANIZATION, filterOrganizedSources, isSourceCheckFailed, organizationEntry, readSourceOrganization,
   SourceOrganizationInputError, updateOrganizationEntry, updateSourceOrganization, type SourceOrganizationUpdate,
 } from "./sourceOrganization";
 import SubscriptionPicker from "./SubscriptionPicker";
@@ -28,7 +28,10 @@ function notifySourceChanged() {
   window.dispatchEvent(new CustomEvent("hg:source-changed"));
 }
 
-type OrganizationView = { kind: "groups" } | { kind: "source"; id: string; name: string };
+type OrganizationView =
+  | { kind: "groups" }
+  | { kind: "source"; id: string; name: string }
+  | { kind: "share"; id: string; name: string; code: string };
 const SOURCE_ACTION = "min-h-11 text-[13px] font-medium";
 
 export default function SourceManager({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -52,6 +55,8 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [confirmBatch, setConfirmBatch] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const checks = useSourceChecks(open);
   const sourceActionsBusy = !!actionId || busy || checks.busy;
   const installed = state?.sources ?? [];
@@ -191,8 +196,16 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
   const activeFilter = sourceFilter.startsWith("group-") && !organization.groups.some(group => group.id === sourceFilter)
     ? "all" : sourceFilter;
   const visibleSources = useMemo(
-    () => filterOrganizedSources(state?.sources ?? [], organization, activeFilter, sourceQuery),
-    [state?.sources, organization, activeFilter, sourceQuery],
+    () => filterOrganizedSources(state?.sources ?? [], organization, activeFilter, sourceQuery, checks.resultFor),
+    [state?.sources, organization, activeFilter, sourceQuery, checks.resultFor],
+  );
+  const failedSources = useMemo(
+    () => installed.filter((src) => isSourceCheckFailed(checks.resultFor(src))),
+    [installed, checks.resultFor],
+  );
+  const visibleFailedIds = useMemo(
+    () => visibleSources.filter((src) => isSourceCheckFailed(checks.resultFor(src))).map((src) => src.id),
+    [visibleSources, checks.resultFor],
   );
 
   const tryDemoOffline = async () => {
@@ -278,16 +291,57 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
     }
   };
 
+  const copyShareCode = async (src: InstalledSourceSummary, trigger: HTMLButtonElement) => {
+    if (sourceActionsBusy) return;
+    setActionId(`copy:${src.id}`);
+    setError("");
+    try {
+      const code = await api.sourceExportShareCode(src.id);
+      if (!openRef.current) return;
+      try {
+        await copyText(code);
+        if (openRef.current) toast(tr("视频源口令已复制"), "ok");
+      } catch {
+        if (!openRef.current) return;
+        toast(tr("自动复制未成功，请手动复制"), "info");
+        showOrganizationView({ kind: "share", id: src.id, name: src.name, code }, trigger);
+      }
+    } catch (e) {
+      if (openRef.current) setError(e instanceof Error ? e.message : String(e || tr("复制失败")));
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const retryCopyShareCode = async (code: string) => {
+    if (sourceActionsBusy) return;
+    setActionId("copy:retry");
+    try {
+      await copyText(code);
+      if (!openRef.current) return;
+      toast(tr("视频源口令已复制"), "ok");
+      leaveOrganization();
+    } catch {
+      if (openRef.current) toast(tr("复制失败，请选择口令文字手动复制"), "info");
+    } finally {
+      setActionId("");
+    }
+  };
+
   const remove = async (id: string) => {
     setActionId(`rm:${id}`);
     try {
-      setState(await api.sourceRemove(id));
+      const nextState = await api.sourceRemove(id);
+      setState(nextState);
       setSelectedIds((prev) => {
         if (!prev.has(id)) return prev;
         const next = new Set(prev);
         next.delete(id);
         return next;
       });
+      if (activeFilter === "check-failed" && nextState.sources.length > 0 && !nextState.sources.some((s) => isSourceCheckFailed(checks.resultFor(s)))) {
+        setSourceFilter("all");
+      }
       notifySourceChanged();
       toast(tr("已移除"), "ok");
     } catch (e) {
@@ -312,6 +366,15 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
     setConfirmBatch(false);
   };
 
+  const manageFailedSources = () => {
+    if (sourceActionsBusy || !failedSources.length) return;
+    setSourceQuery("");
+    setSourceFilter("check-failed");
+    setSelectedIds(new Set(failedSources.map((s) => s.id)));
+    setConfirmBatch(false);
+    setManaging(true);
+  };
+
   const selectedSources = (state?.sources ?? []).filter((s) => selectedIds.has(s.id));
   const selectedActive = selectedSources.some((s) => s.active);
   const selectedHidden = selectedSources.filter((s) => !visibleSources.includes(s)).length;
@@ -322,9 +385,13 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
     setActionId("rm:batch");
     setError("");
     try {
-      setState(await api.sourceRemoveMany(ids));
+      const nextState = await api.sourceRemoveMany(ids);
+      setState(nextState);
       setSelectedIds(new Set());
       setManaging(false);
+      if (activeFilter === "check-failed" && nextState.sources.length > 0 && !nextState.sources.some((s) => isSourceCheckFailed(checks.resultFor(s)))) {
+        setSourceFilter("all");
+      }
       notifySourceChanged();
       toast(tr("已移除 {0} 个视频源", ids.length), "ok");
     } catch (e) {
@@ -353,8 +420,29 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
         <div className="flex-1 min-h-0 scroll-y p-4">
           {organizationView.kind === "groups"
             ? <SourceGroupsPanel organization={organization} commit={commitOrganization} />
-            : <SourceOrganizationFields key={organizationView.id} sourceId={organizationView.id}
-              organization={organization} commit={commitOrganization} onDone={leaveOrganization} />}
+            : organizationView.kind === "share"
+              ? <div className="space-y-3">
+                  <p className="text-[13px] text-mut">{tr("自动复制未成功，可重试或在下方全选手动复制")}</p>
+                  <TextArea
+                    readOnly
+                    aria-label={tr("视频源分享口令")}
+                    value={organizationView.code}
+                    rows={6}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onClick={(e) => e.currentTarget.select()}
+                    className="w-full p-2.5 rounded-(--r-sm) bg-s3 text-[12px] text-on font-mono break-all resize-none"
+                  />
+                  <div className="flex justify-end gap-3">
+                    <Button type="button" variant="secondary" disabled={sourceActionsBusy} onClick={leaveOrganization} className={SOURCE_ACTION}>
+                      {tr("返回")}
+                    </Button>
+                    <Button type="button" variant="primary" disabled={sourceActionsBusy} onClick={() => void retryCopyShareCode(organizationView.code)} className={`${SOURCE_ACTION} px-5`}>
+                      {actionId === "copy:retry" ? tr("正在复制…") : tr("重试复制")}
+                    </Button>
+                  </div>
+                </div>
+              : <SourceOrganizationFields key={organizationView.id} sourceId={organizationView.id}
+                organization={organization} commit={commitOrganization} onDone={leaveOrganization} />}
         </div>
       )}
       <div hidden={!!organizationView} className="flex-1 min-h-0 scroll-y p-4 space-y-4">
@@ -422,6 +510,17 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
             {tr("已检测 {0}/{1} · 通过 {2} · 未通过 {3}", checks.batch.done, checks.batch.total,
               checks.batch.passed, checks.batch.done - checks.batch.passed)}
           </p>}
+          {!managing && !checks.busy && !subscription && installed.length >= 2 && failedSources.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                disabled={sourceActionsBusy}
+                onClick={manageFailedSources}
+                className={`${SOURCE_ACTION} px-3 bg-danger/15 text-danger`}
+              >
+                {tr("清理未通过（{0}）", failedSources.length)}
+              </Button>
+            </div>
+          )}
           {checks.storageError && <p role="alert" className="px-1 text-[13px] text-danger">
             {tr("最近检测结果仅在本次使用期间保留")}
           </p>}
@@ -441,6 +540,10 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                     { value: "all", label: tr("全部") },
                     { value: "pinned", label: tr("已置顶") },
                     { value: "ungrouped", label: tr("未分组") },
+                  ] },
+                  { label: tr("检测状态"), options: [
+                    { value: "check-failed", label: tr("检测未通过") },
+                    { value: "check-passed", label: tr("检测通过") },
                   ] },
                   ...(organization.groups.length ? [{ label: tr("自定义分组"),
                     options: organization.groups.map(group => ({ value: group.id, label: group.name })),
@@ -500,6 +603,13 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                 {tr("仅未启用")}
               </Button>
               <Button
+                disabled={sourceActionsBusy || visibleFailedIds.length === 0}
+                onClick={() => setSelectedIds(new Set(visibleFailedIds))}
+                variant="secondary" className={SOURCE_ACTION}
+              >
+                {tr("仅未通过")}
+              </Button>
+              <Button
                 disabled={sourceActionsBusy}
                 onClick={() => setSelectedIds(new Set())}
                 variant="secondary" className={SOURCE_ACTION}
@@ -553,6 +663,14 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                       {src.active && (
                         <span className="inline-flex items-center gap-0.5 text-[11px] px-1.5 py-0.5 rounded bg-primary/20 text-primary font-medium">
                           <ICheck size={11} /> {tr("使用中")}
+                        </span>
+                      )}
+                      {result && (
+                        <span className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${
+                          result.result === "passed" ? "bg-mint/15 text-mint" : "bg-danger/15 text-danger"
+                        }`}>
+                          {result.result === "passed" ? tr("检测通过")
+                            : result.result === "unreachable" ? tr("本次未连通") : tr("本次检测未通过")}
                         </span>
                       )}
                     </div>
@@ -621,6 +739,14 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                       else if (entry.pinned && activeFilter === "pinned") sourceFilterRef.current?.focus();
                     }}>
                     <IPin size={14} /> {entry.pinned ? tr("取消置顶") : tr("置顶")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={sourceActionsBusy}
+                    onClick={(event) => void copyShareCode(src, event.currentTarget)}
+                    className={SOURCE_ACTION}
+                  >
+                    {actionId === `copy:${src.id}` ? tr("正在复制…") : tr("复制口令")}
                   </Button>
                   <Button variant="secondary" className={SOURCE_ACTION} onClick={event => showOrganizationView({ kind: "source", id: src.id, name: src.name }, event.currentTarget)}>
                     {tr("编辑备注和分组")}
