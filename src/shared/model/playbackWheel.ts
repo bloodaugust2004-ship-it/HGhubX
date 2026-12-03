@@ -60,6 +60,8 @@ export const PLAYBACK_BUTTONS = [
 export type PlaybackButton = (typeof PLAYBACK_BUTTONS)[number]["id"];
 
 export const MIN_WHEEL_SECTOR_ANGLE = 24;
+/** Keep every adjustable area usable without letting one area swallow the wheel. */
+export const MAX_WHEEL_SECTOR_ANGLE = 180;
 // Keeping each anchor this far from either boundary guarantees the minimum
 // sector width, even when both neighbors are directly adjacent slots.
 const ANCHOR_CLEARANCE = MIN_WHEEL_SECTOR_ANGLE / 2;
@@ -115,6 +117,34 @@ export function wheelSectors(slots: readonly WheelSlot[]): WheelSector[] {
     const { index, action } = bound[0];
     const anchor = wheelSlotAngle(index);
     return [{ index, action, start: anchor - 180, end: anchor + 180, angle: 360 }];
+  }
+
+  // Once a user has moved a boundary, every active slot carries an explicit
+  // clockwise edge.  Those edges are the source of truth: they intentionally
+  // are not re-clamped to the eight directional anchors, so a boundary can be
+  // dragged through an anchor instead of getting stuck in a narrow gap.
+  const explicitEnds = bound.map((slot, position) => {
+    const next = bound[(position + 1) % count].index;
+    return slot.boundary?.next === next && typeof slot.boundary.end === "number"
+      ? wrapAngle(slot.boundary.end) : undefined;
+  });
+  if (explicitEnds.every((end): end is number => end !== undefined)) {
+    const unwrappedEnds: number[] = [explicitEnds[0]];
+    for (let i = 1; i < explicitEnds.length; i++) {
+      let end = explicitEnds[i];
+      while (end <= unwrappedEnds[i - 1]) end += 360;
+      unwrappedEnds.push(end);
+    }
+    const firstStart = unwrappedEnds[count - 1] - 360;
+    const explicit = bound.map(({ index, action }, position) => {
+      const start = position === 0 ? firstStart : unwrappedEnds[position - 1];
+      const end = unwrappedEnds[position];
+      return { index, action, start, end, angle: end - start };
+    });
+    if (unwrappedEnds[count - 1] - unwrappedEnds[0] <= 360 + 1e-4
+      && explicit.every(sector => sector.angle >= MIN_WHEEL_SECTOR_ANGLE - 1e-4)) {
+      return explicit;
+    }
   }
 
   const totalWeight = bound.reduce((sum, slot) => sum + slot.weight, 0);
@@ -175,26 +205,66 @@ export function wheelSectorAt(sectors: readonly WheelSector[], angle: number): W
 export function wheelBoundaryBounds(sectors: readonly WheelSector[], slotIndex: number): { min: number; max: number } | undefined {
   const position = sectors.findIndex(sector => sector.index === slotIndex);
   if (position < 0 || sectors.length < 2) return undefined;
-  return boundsBetween(slotIndex, sectors[(position + 1) % sectors.length].index);
+  const selected = sectors[position];
+  const maxAngle = Math.min(MAX_WHEEL_SECTOR_ANGLE, 360 - MIN_WHEEL_SECTOR_ANGLE * (sectors.length - 1));
+  return { min: selected.start + MIN_WHEEL_SECTOR_ANGLE, max: selected.start + maxAngle };
 }
 
-/** Discard both relative size preferences and exact edited boundaries. */
+/** Reset active areas to strict equal shares of the wheel. */
 export function resetWheelWidths(slots: readonly WheelSlot[]): WheelSlot[] {
-  return slots.map(({ action }) => ({ action, weight: 1 }));
+  const active = slots.flatMap((slot, index) => slot.action === null ? [] : [{ index, action: slot.action }]);
+  const base = slots.map(({ action }) => ({ action, weight: 1 }));
+  if (active.length < 2) return base;
+  const angle = 360 / active.length;
+  const start = wheelSlotAngle(active[0].index) - angle / 2;
+  const settings = new Map<number, { weight: number; boundary: WheelBoundary }>();
+  active.forEach((entry, position) => {
+    const end = start + angle * (position + 1);
+    const next = active[(position + 1) % active.length].index;
+    settings.set(entry.index, { weight: angle, boundary: { next, end: wrapAngle(end) } });
+  });
+  return base.map((slot, index) => ({ ...slot, ...(settings.get(index) ?? {}) }));
 }
 
 export function resizeWheelBoundary(slots: readonly WheelSlot[], slotIndex: number, deltaDegrees: number): WheelSlot[] {
   const sectors = wheelSectors(slots);
-  const bounds = wheelBoundaryBounds(sectors, slotIndex);
-  if (!bounds || !Number.isFinite(deltaDegrees)) return [...slots];
   const position = sectors.findIndex(sector => sector.index === slotIndex);
-  const ends = sectors.map(sector => sector.end);
-  ends[position] = clamp(ends[position] + deltaDegrees, bounds.min, bounds.max);
-  if (ends[position] === sectors[position].end) return [...slots];
-  const settings = new Map(sectors.map(({ index }, i) => {
-    const next = sectors[(i + 1) % sectors.length].index;
-    const start = i === 0 ? ends[ends.length - 1] - 360 : ends[i - 1];
-    return [index, { weight: ends[i] - start, boundary: { next, end: wrapAngle(ends[i]) } }] as const;
-  }));
+  if (position < 0 || sectors.length < 2 || !Number.isFinite(deltaDegrees)) return [...slots];
+  const selected = sectors[position];
+  const maxAngle = Math.min(MAX_WHEEL_SECTOR_ANGLE, 360 - MIN_WHEEL_SECTOR_ANGLE * (sectors.length - 1));
+  const target = clamp(selected.angle + deltaDegrees, MIN_WHEEL_SECTOR_ANGLE, maxAngle);
+  if (Math.abs(target - selected.angle) < 1e-6) return [...slots];
+
+  // Keep the dragged area under direct control and redistribute the remaining
+  // degrees over every other area.  This makes the slider a real 24°–180°
+  // control instead of a proxy for the distance to the next fixed anchor.
+  const other = sectors.filter((_, index) => index !== position);
+  const remaining = 360 - target;
+  const available = remaining - other.length * MIN_WHEEL_SECTOR_ANGLE;
+  const extras = other.map(sector => Math.max(0, sector.angle - MIN_WHEEL_SECTOR_ANGLE));
+  const extraSum = extras.reduce((sum, value) => sum + value, 0);
+  const redistributed = new Map<number, number>();
+  if (available <= 0) {
+    other.forEach(sector => redistributed.set(sector.index, MIN_WHEEL_SECTOR_ANGLE));
+  } else if (extraSum <= 1e-6) {
+    const each = available / other.length;
+    other.forEach(sector => redistributed.set(sector.index, MIN_WHEEL_SECTOR_ANGLE + each));
+  } else {
+    other.forEach((sector, index) => redistributed.set(
+      sector.index,
+      MIN_WHEEL_SECTOR_ANGLE + available * extras[index] / extraSum,
+    ));
+  }
+
+  const angles = sectors.map((sector, index) => index === position ? target : redistributed.get(sector.index) ?? MIN_WHEEL_SECTOR_ANGLE);
+  const circleStart = sectors[0].start;
+  let cursor = circleStart;
+  const settings = new Map<number, { weight: number; boundary: WheelBoundary }>();
+  sectors.forEach((sector, index) => {
+    const end = index === sectors.length - 1 ? circleStart + 360 : cursor + angles[index];
+    const next = sectors[(index + 1) % sectors.length].index;
+    settings.set(sector.index, { weight: angles[index], boundary: { next, end: wrapAngle(end) } });
+    cursor = end;
+  });
   return slots.map((slot, index) => ({ ...slot, ...settings.get(index) }));
 }

@@ -1,13 +1,11 @@
-import { useId, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { N_, tr } from "../../shared/i18n";
 import { getHapticLevel, triggerHaptic } from "../../shared/lib/haptics";
 import {
   DEFAULT_WHEEL_SLOTS, WHEEL_ACTIONS, resetWheelWidths, resizeWheelBoundary,
   wheelBoundaryBounds, wheelSectors, wheelSlotAngle, type WheelSector, type WheelSlot,
 } from "../../shared/model/playbackWheel";
-import {
-  DEFAULT_WHEEL_TRANSPARENCY, MAX_WHEEL_TRANSPARENCY, type PlaybackWheelHaptics,
-} from "../../shared/model/playbackWheelPreferences";
+import { MAX_WHEEL_TRANSPARENCY, type PlaybackWheelHaptics } from "../../shared/model/playbackWheelPreferences";
 import { useStore } from "../../shared/model/store";
 import { IBoltF, IChevR, IClose } from "../../shared/ui/icons";
 import { Button, Input, SegmentedControl } from "../../shared/ui/ios/controls";
@@ -121,6 +119,14 @@ export default function PlaybackWheelSettings() {
   const [transparency, setTransparency] = useState(playbackWheelTransparency);
   const [haptics, setHaptics] = useState(playbackWheelHaptics);
   const [index, setIndex] = useState(0);
+
+  // The editor is intentionally live: every draft change goes through the
+  // store immediately, and the store's existing persistence effect writes it
+  // to localStorage. Closing the sheet no longer discards an unsaved draft.
+  useEffect(() => { setPlaybackWheel(draftPortrait); }, [draftPortrait, setPlaybackWheel]);
+  useEffect(() => { setPlaybackWheelLandscape(draftLandscape); }, [draftLandscape, setPlaybackWheelLandscape]);
+  useEffect(() => { setPlaybackWheelTransparency(transparency); }, [setPlaybackWheelTransparency, transparency]);
+  useEffect(() => { setPlaybackWheelHaptics(haptics); }, [haptics, setPlaybackWheelHaptics]);
 
   const draft = orientation === "portrait" ? draftPortrait : draftLandscape;
   const setDraft = (updater: WheelSlot[] | ((previous: WheelSlot[]) => WheelSlot[])) => {
@@ -249,13 +255,6 @@ export default function PlaybackWheelSettings() {
           }}>
             {tr("恢复默认轮盘")}
           </Button>
-          <Button variant="primary" onClick={() => {
-            setPlaybackWheel(draftPortrait);
-            setPlaybackWheelLandscape(draftLandscape);
-            setPlaybackWheelTransparency(transparency);
-            setPlaybackWheelHaptics(haptics);
-            close();
-          }}>{tr("保存")}</Button>
         </footer>
       </div>
     </Sheet>
