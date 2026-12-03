@@ -2,8 +2,8 @@ import { useId, useRef, useState, type CSSProperties, type PointerEvent } from "
 import { N_, tr } from "../../shared/i18n";
 import { getHapticLevel, triggerHaptic } from "../../shared/lib/haptics";
 import {
-  DEFAULT_WHEEL_SLOTS, WHEEL_ACTIONS, resetWheelWidths, resizeWheelBoundary, wheelBoundaryBounds, wheelSectors, wheelSlotAngle,
-  type WheelSector, type WheelSlot,
+  DEFAULT_WHEEL_SLOTS, WHEEL_ACTIONS, PURE_HOLD_SPEED_SLOTS, resetWheelWidths, resizeWheelBoundary,
+  wheelBoundaryBounds, wheelSectors, wheelSlotAngle, type WheelSector, type WheelSlot,
 } from "../../shared/model/playbackWheel";
 import {
   DEFAULT_WHEEL_TRANSPARENCY, MAX_WHEEL_TRANSPARENCY, type PlaybackWheelHaptics,
@@ -45,8 +45,6 @@ function WheelPreview({ slots, sectors, index, transparency, canResize, onSelect
     const state = drag.current;
     if (!state || state.pointer !== event.pointerId) return;
     const angle = pointerAngle(event, state.box);
-    // Unwrap around ±180°, but always apply total travel to the starting
-    // layout. A clamped boundary stays put until the finger returns in range.
     state.delta += (angle - state.lastAngle + 540) % 360 - 180;
     state.lastAngle = angle;
     onResize(state.base, state.index, state.delta);
@@ -55,11 +53,25 @@ function WheelPreview({ slots, sectors, index, transparency, canResize, onSelect
     if (drag.current?.pointer === event.pointerId) drag.current = null;
   };
 
+  const isPureHold = sectors.length === 0;
+
   return <div className="ios-wheel-settings-preview">
     <div className="ios-wheel-settings-dial" ref={dial} role="group" aria-label={tr("轮盘动作")}>
       <PlaybackWheelDial sectors={sectors} selectedIndex={index} transparency={transparency} onSelect={onSelect}
         activeBoundaryAngle={boundaryAngle}
-        center={!selected ? <><strong>{tr("分区 {0}", String(index + 1))}</strong><span>{tr("留空")}</span></> : undefined}
+        center={
+          isPureHold ? (
+            <>
+              <strong>{tr("纯长按倍速")}</strong>
+              <span>{tr("无圆盘周边")}</span>
+            </>
+          ) : !selected ? (
+            <>
+              <strong>{tr("分区 {0}", String(index + 1))}</strong>
+              <span>{tr("留空")}</span>
+            </>
+          ) : undefined
+        }
         decorations={
           <>
             {slots.map((slot, slotIndex) => {
@@ -106,15 +118,30 @@ const actionGroups = [
 
 export default function PlaybackWheelSettings() {
   const {
-    playbackWheel, setPlaybackWheel, playbackWheelTransparency, setPlaybackWheelTransparency,
+    playbackWheel, setPlaybackWheel,
+    playbackWheelLandscape, setPlaybackWheelLandscape,
+    playbackWheelTransparency, setPlaybackWheelTransparency,
     playbackWheelHaptics, setPlaybackWheelHaptics,
   } = useStore();
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(playbackWheel);
+  const [orientation, setOrientation] = useState<"portrait" | "landscape">("portrait");
+  const [draftPortrait, setDraftPortrait] = useState(playbackWheel);
+  const [draftLandscape, setDraftLandscape] = useState(playbackWheelLandscape);
   const [transparency, setTransparency] = useState(playbackWheelTransparency);
   const [haptics, setHaptics] = useState(playbackWheelHaptics);
   const [index, setIndex] = useState(0);
+
+  const draft = orientation === "portrait" ? draftPortrait : draftLandscape;
+  const setDraft = (updater: WheelSlot[] | ((previous: WheelSlot[]) => WheelSlot[])) => {
+    if (orientation === "portrait") {
+      setDraftPortrait(typeof updater === "function" ? updater : () => updater);
+    } else {
+      setDraftLandscape(typeof updater === "function" ? updater : () => updater);
+    }
+  };
+
   const rangeId = useId();
+  const orientationId = useId();
   const transparencyId = useId();
   const hapticsId = useId();
   const title = tr("播放轮盘");
@@ -132,10 +159,12 @@ export default function PlaybackWheelSettings() {
 
   return <>
     <Button className="ios-settings-row text-left pressable" aria-haspopup="dialog" aria-expanded={open} onClick={() => {
-      setDraft(playbackWheel);
+      setDraftPortrait(playbackWheel);
+      setDraftLandscape(playbackWheelLandscape);
       setTransparency(playbackWheelTransparency);
       setHaptics(playbackWheelHaptics);
       setIndex(0);
+      setOrientation("portrait");
       setOpen(true);
     }}>
       <span className="ios-setting-icon" aria-hidden="true"><IBoltF size={16} /></span>
@@ -148,6 +177,19 @@ export default function PlaybackWheelSettings() {
           <h2>{title}</h2>
           <Button className="ios-icon-button" aria-label={tr("关闭")} onClick={close}><IClose size={18} /></Button>
         </header>
+
+        {/* 竖屏与横屏独立切换 */}
+        <div className="ios-wheel-settings-orientation">
+          <SegmentedControl aria-label={tr("屏幕方向")} activeIndex={orientation === "portrait" ? 0 : 1}>
+            <Button type="button" aria-pressed={orientation === "portrait"} onClick={() => { setOrientation("portrait"); setIndex(0); }}>
+              {tr("竖屏配置")}
+            </Button>
+            <Button type="button" aria-pressed={orientation === "landscape"} onClick={() => { setOrientation("landscape"); setIndex(0); }}>
+              {tr("横屏配置")}
+            </Button>
+          </SegmentedControl>
+        </div>
+
         <div className="ios-wheel-settings-editor">
           <div className="ios-wheel-settings-visual">
             <WheelPreview slots={draft} sectors={sectors} index={index} transparency={transparency} canResize={canResize}
@@ -206,15 +248,23 @@ export default function PlaybackWheelSettings() {
             </div>
           </div>
         </div>
+
+        {/* 快捷模式操作 */}
         <footer className="ios-wheel-settings-footer">
-          <Button variant="secondary" disabled={sectors.length < 2} onClick={() => setDraft(resetWheelWidths)}>{tr("恢复等分")}</Button>
+          <Button variant="secondary" onClick={() => setDraft(PURE_HOLD_SPEED_SLOTS.map(item => ({ ...item })))}>
+            {tr("设为纯长按倍速")}
+          </Button>
+          <Button variant="secondary" disabled={sectors.length < 2} onClick={() => setDraft(resetWheelWidths)}>
+            {tr("恢复等分")}
+          </Button>
           <Button variant="secondary" onClick={() => {
             setDraft(DEFAULT_WHEEL_SLOTS.map(item => ({ ...item })));
-            setTransparency(DEFAULT_WHEEL_TRANSPARENCY);
-            setHaptics("app");
-          }}>{tr("恢复默认")}</Button>
+          }}>
+            {tr("恢复默认轮盘")}
+          </Button>
           <Button variant="primary" onClick={() => {
-            setPlaybackWheel(draft);
+            setPlaybackWheel(draftPortrait);
+            setPlaybackWheelLandscape(draftLandscape);
             setPlaybackWheelTransparency(transparency);
             setPlaybackWheelHaptics(haptics);
             close();

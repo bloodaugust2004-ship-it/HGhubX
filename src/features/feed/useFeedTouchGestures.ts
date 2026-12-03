@@ -185,14 +185,14 @@ export function useFeedTouchGestures({
       timer: window.setTimeout(() => {
         const cur = gesture.current;
         if (!cur || cur.mode !== "idle") return;
-        if (useWheel) {
-          if (!document.hidden && wheel.start(point)) {
+        if (useWheel && !document.hidden) {
+          if (wheel.start(point)) {
             cur.mode = "wheel";
             clearTap();
             window.clearTimeout(cueTimer.current);
             setCue(null);
+            return;
           }
-          return;
         }
         if (!useLegacyHold) return;
         const handle = videoRef.current;

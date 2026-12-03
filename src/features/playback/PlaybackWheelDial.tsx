@@ -3,7 +3,7 @@ import { tr } from "../../shared/i18n";
 import { WHEEL_ACTIONS, type WheelAction, type WheelSector } from "../../shared/model/playbackWheel";
 import {
   IBack, IBoltF, IChevR, IClock, IClose, IComment, IExpand, IEyeOff, IHeart, IList,
-  ILockF, INext, IPip, IPlayF, IRefresh, ISettings, IStar, IVertSwap, IVol, IVolMute,
+  ILockF, INext, IPlayF, IRefresh, ISettings, IStar, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import "../../styles/playback-wheel.css";
 
@@ -31,7 +31,6 @@ const ACTION_ICONS = {
   lockControls: ILockF,
   fullscreen: IExpand,
   clean: IEyeOff,
-  pip: IPip,
   settings: ISettings,
   replay: IRefresh,
 } satisfies Record<WheelAction, typeof IVol>;

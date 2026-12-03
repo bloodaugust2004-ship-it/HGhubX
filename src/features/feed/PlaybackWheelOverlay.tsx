@@ -30,25 +30,17 @@ export default function PlaybackWheelOverlay({
       style={position}
       data-playback-wheel={adjustment ? "adjust" : "choose"}
     >
-      <div className="playback-wheel-dial" role="status" aria-label={label}>
-        <PlaybackWheelDial
-          sectors={sectors}
-          selectedIndex={selectedIndex}
-          pointerAngle={pointerAngle}
-          transparency={transparency}
-          center={
-            adjustment ? (
-              <>
-                <PlaybackWheelGlyph action={adjustment.action} size={18} />
-                <strong>{adjustment.value}</strong>
-                {!adjustment.armed && (
-                  <span className="playback-wheel-deadzone-hint">{tr("滑动调节")}</span>
-                )}
-              </>
-            ) : undefined
-          }
-        />
-      </div>
+      {/* 进入二级调节区后隐藏主圆盘面板，避免阻挡画面并防止拉回圆盘 */}
+      {!adjustment && sectors.length > 0 && (
+        <div className="playback-wheel-dial" role="status" aria-label={label}>
+          <PlaybackWheelDial
+            sectors={sectors}
+            selectedIndex={selectedIndex}
+            pointerAngle={pointerAngle}
+            transparency={transparency}
+          />
+        </div>
+      )}
 
       {adjustment && (
         <div
@@ -57,7 +49,7 @@ export default function PlaybackWheelOverlay({
           aria-label={wheelActionLabel(adjustment.action)}
           data-armed={adjustment.armed}
         >
-          <PlaybackWheelGlyph action={adjustment.action} size={19} />
+          <PlaybackWheelGlyph action={adjustment.action} size={20} />
           <strong>{adjustment.value}</strong>
           {!adjustment.armed && (
             <span className="playback-wheel-deadzone-hint">{tr("滑动调节")}</span>

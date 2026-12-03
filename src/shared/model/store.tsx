@@ -130,6 +130,7 @@ type Persist = GuestData & {
   /** Mobile long-press left-half slow motion (0.5x); default false = whole-screen fast hold. */
   holdSlowEnabled: boolean;
   playbackWheel: WheelSlot[];
+  playbackWheelLandscape: WheelSlot[];
   playbackWheelTransparency: number;
   playbackWheelHaptics: PlaybackWheelHaptics;
   /** Android mobile Feed controls hidden from the on-screen chrome. */
@@ -144,7 +145,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, hiddenPlaybackButtons: [], oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, playbackWheelLandscape: DEFAULT_WHEEL_SLOTS, hiddenPlaybackButtons: [], oledGuard: false,
   playbackWheelTransparency: DEFAULT_WHEEL_TRANSPARENCY, playbackWheelHaptics: "app",
 };
 
@@ -224,12 +225,13 @@ function loadPersist(): Persist {
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const playbackWheel = normalizePlaybackWheel(p.playbackWheel);
+    const playbackWheelLandscape = normalizePlaybackWheel(p.playbackWheelLandscape ?? p.playbackWheel);
     const playbackWheelTransparency = normalizeWheelTransparency(p.playbackWheelTransparency);
     const playbackWheelHaptics = normalizeWheelHaptics(p.playbackWheelHaptics);
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
     const oledGuard = p.oledGuard === true;
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
-    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, playbackWheelTransparency, playbackWheelHaptics, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
+    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, playbackWheelLandscape, playbackWheelTransparency, playbackWheelHaptics, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
   } catch {
     return DEFAULTS;
   }
@@ -320,6 +322,7 @@ type Store = {
   skipOutroSecs: number; setSkipOutroSecs: (secs: number) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   playbackWheel: WheelSlot[]; setPlaybackWheel: (slots: WheelSlot[]) => void;
+  playbackWheelLandscape: WheelSlot[]; setPlaybackWheelLandscape: (slots: WheelSlot[]) => void;
   playbackWheelTransparency: number; setPlaybackWheelTransparency: (value: number) => void;
   playbackWheelHaptics: PlaybackWheelHaptics; setPlaybackWheelHaptics: (value: PlaybackWheelHaptics) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
@@ -932,6 +935,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const playbackWheel = normalizePlaybackWheel(slots);
     setP((s) => ({ ...s, playbackWheel }));
   }, []);
+  const setPlaybackWheelLandscape = useCallback((slots: WheelSlot[]) => {
+    const playbackWheelLandscape = normalizePlaybackWheel(slots);
+    setP((s) => ({ ...s, playbackWheelLandscape }));
+  }, []);
   const setPlaybackWheelTransparency = useCallback((value: number) => {
     const playbackWheelTransparency = normalizeWheelTransparency(value);
     setP(previous => ({ ...previous, playbackWheelTransparency }));
@@ -981,6 +988,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     skipOutroSecs: p.skipOutroSecs, setSkipOutroSecs,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     playbackWheel: p.playbackWheel, setPlaybackWheel,
+    playbackWheelLandscape: p.playbackWheelLandscape, setPlaybackWheelLandscape,
     playbackWheelTransparency: p.playbackWheelTransparency, setPlaybackWheelTransparency,
     playbackWheelHaptics: p.playbackWheelHaptics, setPlaybackWheelHaptics,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,

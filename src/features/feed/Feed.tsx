@@ -355,9 +355,12 @@ export default function Feed({
     episodesLength: episodes.length, go, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
     useLegacyHold: !isDesktop,
     wheelOptions: !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
-      slots: store.playbackWheel, haptics: store.playbackWheelHaptics, setVolume, setRate, episode: curEp, episodes, pickEpisode: ep => pickEp(ep), shortcuts: {
+      slots: (rotated || (fs && landscapeVideo) || (typeof window !== "undefined" && window.innerWidth > window.innerHeight))
+        ? store.playbackWheelLandscape
+        : store.playbackWheel,
+      haptics: store.playbackWheelHaptics, setVolume, setRate, episode: curEp, episodes, pickEpisode: ep => pickEp(ep), shortcuts: {
         playPause: togglePlayback, mute: () => setMuted(value => !value), like: onLike, favorite: onFav,
-        comments: capabilities.detail.comments ? () => setPanel("comments") : undefined, pip: togglePip,
+        comments: capabilities.detail.comments ? () => setPanel("comments") : undefined,
         swipeEpisode: kind === "video" && capabilities.detail.episodes && episodes.length > 1 ? toggleSwipeEp : undefined,
         clean: () => { setClean(!clean); if (fs) setIdle(!idle); }, fullscreen: () => fs ? exitFs() : enterFs(landscapeVideo),
         episodePicker: kind === "video" && capabilities.detail.episodes ? () => setPanel("episodes") : undefined, settings: () => setPanel("more"),

@@ -59,3 +59,7 @@
 .playback-control-heading { padding:12px 14px 4px; }
 .playback-control-placement { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .playback-control-actions { display:flex; gap:8px; padding:12px 14px; }
+
+.ios-wheel-settings-orientation {
+  padding: 0 4px;
+}

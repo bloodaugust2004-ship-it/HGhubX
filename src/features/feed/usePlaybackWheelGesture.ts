@@ -163,25 +163,7 @@ export function usePlaybackWheelGesture(
     const dy = point.y - origin.y;
     const distance = Math.hypot(dx, dy);
 
-    // If an adjustment is active, check whether the user backed out towards center
-    if (session.adjustment) {
-      if (distance < CANCEL_DISTANCE) {
-        // Dragged back to center: cancel adjustment and restore initial state
-        const adj = session.adjustment;
-        if (adj.action === "volume") {
-          video.volume = adj.initial;
-          video.muted = adj.muted;
-        } else if (adj.action === "rate") {
-          setTemporaryRate(0);
-        }
-        session.adjustment = undefined;
-        session.selectedIndex = null;
-        session.pointerAngle = null;
-        feedback(session, "tick");
-        setDisplay({ origin, sectors, selectedIndex: null, pointerAngle: null });
-        return;
-      }
-    } else {
+    if (!session.adjustment) {
       // Not yet in an adjustment: track sector selection
       const rawAngle = distance >= SELECT_DISTANCE ? Math.atan2(dx, -dy) * 180 / Math.PI : null;
       const sector = rawAngle !== null ? wheelSectorAt(sectors, rawAngle) : undefined;
@@ -435,6 +417,10 @@ export function usePlaybackWheelGesture(
     };
 
     if (adjustment) {
+      if (adjustment.action === "volume" && adjustment.armed) {
+        config.setVolume(adjustment.value);
+        feedback(session, "medium");
+      }
       if (adjustment.action === "seek" && adjustment.armed && Math.abs(adjustment.value - adjustment.initial) >= 0.05) {
         seek(adjustment.value);
         feedback(session, "medium");
@@ -443,6 +429,18 @@ export function usePlaybackWheelGesture(
         config.pickEpisode(adjustment.value);
         feedback(session, "medium");
       }
+      if (adjustment.action === "rate" && adjustment.armed) {
+        const selectedRate = adjustment.rates[adjustment.detent.step];
+        if (selectedRate !== undefined && selectedRate !== effectiveRate) {
+          config.setRate(selectedRate);
+          feedback(session, "medium");
+        }
+      }
+      if (adjustment.action === "holdRate") {
+        setTemporaryRate(0);
+      }
+      current.current = null;
+      setDisplay(null);
       return;
     }
 

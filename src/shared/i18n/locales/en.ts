@@ -1129,9 +1129,13 @@ const en: Record<string, string> = {
   "最新版本已变化，请重新检查更新": "The latest version changed. Check again for updates.",
   "快退 10 秒": "Rewind 10 seconds",
   "快进 10 秒": "Forward 10 seconds",
+  "屏幕方向": "Orientation",
+  "竖屏配置": "Portrait",
+  "横屏配置": "Landscape",
+  "纯长按倍速": "Speed hold only",
+  "无圆盘周边": "No wheel dial",
+  "设为纯长按倍速": "Speed hold only",
+  "恢复默认轮盘": "Reset default wheel",
 };
 
 export default en;
-
-
-

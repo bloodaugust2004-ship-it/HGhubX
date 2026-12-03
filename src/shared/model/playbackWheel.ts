@@ -31,7 +31,6 @@ export const WHEEL_ACTIONS = [
   { id: "lockControls", label: N_("锁定屏幕"), group: playback },
   { id: "fullscreen", label: N_("全屏／退出全屏"), group: playback },
   { id: "clean", label: N_("清屏／恢复控件"), group: playback },
-  { id: "pip", label: N_("画中画"), group: playback },
   { id: "settings", label: N_("播放设置"), group: playback },
 ] as const;
 
@@ -93,7 +92,7 @@ export function normalizePlaybackWheel(value: unknown): WheelSlot[] {
     const saved: unknown = Array.isArray(value) ? value[index] : undefined;
     if (!saved || typeof saved !== "object") return { ...fallback };
     const { action, weight, boundary: rawBoundary } = saved as { action?: unknown; weight?: unknown; boundary?: unknown };
-    if (action === "lockRate" || action === "unlockRate") return { action: null, weight: validWeight(weight) };
+    if (action === "lockRate" || action === "unlockRate" || action === "pip") return { action: null, weight: validWeight(weight) };
     if (action !== null && (typeof action !== "string" || !actionIds.has(action))) return { ...fallback };
     const boundary = action === null ? undefined : normalizeWheelBoundary(rawBoundary);
     return { action: action as WheelAction | null, weight: validWeight(weight), ...(boundary ? { boundary } : {}) };
@@ -199,3 +198,5 @@ export function resizeWheelBoundary(slots: readonly WheelSlot[], slotIndex: numb
   }));
   return slots.map((slot, index) => ({ ...slot, ...settings.get(index) }));
 }
+
+export const PURE_HOLD_SPEED_SLOTS: WheelSlot[] = Array.from({ length: 8 }, () => ({ action: null, weight: 1 }));
