@@ -9,6 +9,7 @@
 | --- | --- |
 | 包格式、版本、验证、分享口令 | [manifest.rs](../../src-tauri/src/source/manifest.rs)、[verify.rs](../../src-tauri/src/source/verify.rs) |
 | 导入、更新、回滚、检测、激活 | [commands.rs](../../src-tauri/src/source/commands.rs)、[store.rs](../../src-tauri/src/source/store.rs) |
+| 设置内视频源管理、检测清理与口令导出 | [SourceManager.tsx](../../src/features/settings/SourceManager.tsx)、[sourceOrganization.ts](../../src/features/settings/sourceOrganization.ts)、[useSourceChecks.ts](../../src/features/settings/useSourceChecks.ts) |
 | 方法调用、网络及持久宿主原语 | [runtime.rs](../../src-tauri/src/source/runtime.rs)、[业务 IPC](../../src-tauri/src/api/) |
 | 前端接口与卡片类型 | [api.ts](../../src/shared/api/api.ts)、[types.ts](../../src/shared/api/types.ts) |
 | 标准版与 TV 的源更新入口 | [sourceAutoUpdate.ts](../../src/shared/model/sourceAutoUpdate.ts)、[TvProvider.tsx](../../src/tv/TvProvider.tsx) |
@@ -26,6 +27,13 @@
    用户的本地片库独立，不能用卸载源或清空片库代替 ID 兼容迁移。
 5. 成功空列表与方法失败必须分开。浏览器里看到「无结果」不代表请求成功，排查时应核实
    插件是否把 HTTP 错误吞成空数组。检测只核对所选列表方法和条目数组，不保证详情或播放可用。
+6. 标准版「设置 → 视频源」支持为单条已安装源调用 `source_export_share_code` 复制 `hghubx-src://`
+   分享口令（仅导出包体，不含插件 KV、凭据与本地整理状态）；自动写入剪贴板失败时切入面板内
+   只读口令视图供重试或手动全选复制。
+7. 已安装视频源支持按上次检测状态（「检测未通过」含 `unreachable`／`failed`、「检测通过」仅 `passed`，
+   未检测项不归入任一状态）筛选；在「批量管理」中显示各源最近检测标签并提供「仅未通过」勾选，
+   非批量状态下存在未通过项且已安装至少 2 个源时提供「清理未通过（N）」快捷入口预选未通过项并
+   沿用二次移除确认；批量或单条移除清零当前未通过项后自动退回「全部」筛选。
 
 ## 验证
 
