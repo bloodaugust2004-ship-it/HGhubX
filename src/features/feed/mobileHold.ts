@@ -30,7 +30,7 @@ export type HoldRotation = 0 | 90;
 export type HoldRect = { left: number; top: number; width: number; height: number };
 
 /** Invert the CSS-rotated landscape stage; native landscape is already in player coordinates. */
-export type HoldPoint = { x: number; y: number; width: number; height: number; side?: "left" | "right" };
+export type HoldPoint = { x: number; y: number; width: number; height: number };
 
 export function getHoldPoint(clientX: number, clientY: number, rect: HoldRect, rotation: HoldRotation = 0): HoldPoint {
   return rotation === 90

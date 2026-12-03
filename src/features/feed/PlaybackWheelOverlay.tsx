@@ -8,7 +8,6 @@ type Props = WheelDisplay & { transparency?: number };
 export default function PlaybackWheelOverlay({
   sectors,
   origin,
-  side,
   selectedIndex,
   pointerAngle,
   adjustment,
@@ -19,8 +18,9 @@ export default function PlaybackWheelOverlay({
   const position = {
     "--wheel-x": `${origin.x}px`,
     "--wheel-y": `${origin.y}px`,
-    "--wheel-glass-opacity": 1 - transparency / 100,
+    "--wheel-glass-opacity": Math.max(0, 1 - transparency / 100),
   } as CSSProperties;
+
   const selected = sectors.find(sector => sector.index === selectedIndex);
   const label = selected ? wheelActionLabel(selected.action) : tr("取消");
 
@@ -29,30 +29,39 @@ export default function PlaybackWheelOverlay({
       className="playback-wheel-overlay"
       style={position}
       data-playback-wheel={adjustment ? "adjust" : "choose"}
-      data-side={side}
     >
-      <div
-        className={`playback-wheel-dial playback-wheel-dial--crescent playback-wheel-dial--${side}`}
-        role="status"
-        aria-label={label}
-      >
+      <div className="playback-wheel-dial" role="status" aria-label={label}>
         <PlaybackWheelDial
           sectors={sectors}
           selectedIndex={selectedIndex}
           pointerAngle={pointerAngle}
           transparency={transparency}
-          side={side}
+          center={
+            adjustment ? (
+              <>
+                <PlaybackWheelGlyph action={adjustment.action} size={18} />
+                <strong>{adjustment.value}</strong>
+                {!adjustment.armed && (
+                  <span className="playback-wheel-deadzone-hint">{tr("滑动调节")}</span>
+                )}
+              </>
+            ) : undefined
+          }
         />
       </div>
 
       {adjustment && (
         <div
-          className={`playback-wheel-adjustment playback-wheel-adjustment--crescent playback-wheel-adjustment--${side}`}
+          className="playback-wheel-adjustment"
           role="status"
           aria-label={wheelActionLabel(adjustment.action)}
+          data-armed={adjustment.armed}
         >
           <PlaybackWheelGlyph action={adjustment.action} size={19} />
           <strong>{adjustment.value}</strong>
+          {!adjustment.armed && (
+            <span className="playback-wheel-deadzone-hint">{tr("滑动调节")}</span>
+          )}
         </div>
       )}
     </div>

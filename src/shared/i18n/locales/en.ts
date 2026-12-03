@@ -650,6 +650,7 @@ const en: Record<string, string> = {
   "全屏／退出全屏": "Toggle fullscreen",
   "清屏／恢复控件": "Toggle controls",
   "分区 {0}": "Zone {0}",
+  "滑动调节": "Slide to adjust",
   "留空": "Empty",
   "播放轮盘": "Playback wheel",
   "轮盘透明度": "Wheel transparency",
