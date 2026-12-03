@@ -81,17 +81,25 @@ function feedback(session: Session, kind: HapticKind) {
 const DEFAULT_CRESCENT_ACTIONS: WheelAction[] = ["volume", "seek", "rate"];
 
 export function resolveCrescentSectors(slots: WheelSlot[]): WheelSector[] {
-  const custom = slots
-    .map(s => s.action)
-    .filter((a): a is WheelAction => a !== null && ["volume", "seek", "rate"].includes(a));
-  const unique = [...new Set(custom)];
-  const chosen = unique.length >= 3 ? unique.slice(0, 3) : DEFAULT_CRESCENT_ACTIONS;
+  const chosen: WheelAction[] = [];
+  for (let i = 0; i < Math.min(3, slots.length); i++) {
+    const act = slots[i]?.action;
+    if (act) chosen.push(act);
+  }
+  if (chosen.length === 0) {
+    chosen.push(...DEFAULT_CRESCENT_ACTIONS);
+  } else {
+    while (chosen.length < 3) {
+      const fallback = DEFAULT_CRESCENT_ACTIONS.find(a => !chosen.includes(a)) ?? "volume";
+      chosen.push(fallback);
+    }
+  }
   const angles = [
     { start: -72, end: -24 },
     { start: -24, end: 24 },
     { start: 24, end: 72 },
   ];
-  return chosen.map((action, index) => ({
+  return chosen.slice(0, 3).map((action, index) => ({
     index,
     action,
     start: angles[index].start,

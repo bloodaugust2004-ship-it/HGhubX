@@ -354,7 +354,7 @@ export default function Feed({
     rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
     episodesLength: episodes.length, go, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
     useLegacyHold: !isDesktop,
-    wheelOptions: store.platform === "android" && !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
+    wheelOptions: !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
       slots: store.playbackWheel, haptics: store.playbackWheelHaptics, setVolume, setRate, episode: curEp, episodes, pickEpisode: ep => pickEp(ep), shortcuts: {
         playPause: togglePlayback, mute: () => setMuted(value => !value), like: onLike, favorite: onFav,
         comments: capabilities.detail.comments ? () => setPanel("comments") : undefined, pip: togglePip,

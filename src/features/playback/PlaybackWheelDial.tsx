@@ -97,11 +97,14 @@ function crescentSectorPath(side: "left" | "right", sector: WheelSector) {
   const innerEnd = crescentPoint(side, end, CRESCENT_INNER_R);
   const innerStart = crescentPoint(side, start, CRESCENT_INNER_R);
 
+  const outerSweep = side === "left" ? 1 : 0;
+  const innerSweep = side === "left" ? 0 : 1;
+
   return [
     `M ${outerStart.x.toFixed(1)} ${outerStart.y.toFixed(1)}`,
-    `A ${CRESCENT_OUTER_R} ${CRESCENT_OUTER_R} 0 0 1 ${outerEnd.x.toFixed(1)} ${outerEnd.y.toFixed(1)}`,
+    `A ${CRESCENT_OUTER_R} ${CRESCENT_OUTER_R} 0 0 ${outerSweep} ${outerEnd.x.toFixed(1)} ${outerEnd.y.toFixed(1)}`,
     `L ${innerEnd.x.toFixed(1)} ${innerEnd.y.toFixed(1)}`,
-    `A ${CRESCENT_INNER_R} ${CRESCENT_INNER_R} 0 0 0 ${innerStart.x.toFixed(1)} ${innerStart.y.toFixed(1)}`,
+    `A ${CRESCENT_INNER_R} ${CRESCENT_INNER_R} 0 0 ${innerSweep} ${innerStart.x.toFixed(1)} ${innerStart.y.toFixed(1)}`,
     "Z",
   ].join(" ");
 }
@@ -159,9 +162,10 @@ export default function PlaybackWheelDial({
         {sectors.map(sector => <path
           key={sector.index}
           className="playback-wheel-sector"
-          data-adjustment="true"
           data-selected={sector.index === selectedIndex}
           d={crescentSectorPath(side, sector)}
+          onClick={() => onSelect?.(sector.index)}
+          style={{ cursor: onSelect ? "pointer" : "default" }}
         />)}
       </svg>
       {sectors.map(sector => {
@@ -171,9 +175,12 @@ export default function PlaybackWheelDial({
           key={sector.index}
           className="playback-wheel-slot playback-wheel-crescent-slot"
           data-selected={sector.index === selectedIndex}
+          onClick={() => onSelect?.(sector.index)}
           style={{
             left: `${(pt.x / CRESCENT_WIDTH) * 100}%`,
             top: `${(pt.y / CRESCENT_HEIGHT) * 100}%`,
+            cursor: onSelect ? "pointer" : "default",
+            pointerEvents: onSelect ? "auto" : "none",
           }}
           aria-hidden="true"
         >

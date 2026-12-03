@@ -79,18 +79,20 @@
   stroke-width: .8;
   stroke-linejoin: round;
   fill-opacity: var(--wheel-glass-opacity, 1);
-  transition: fill .12s ease, stroke .12s ease, fill-opacity .12s ease;
+  stroke-opacity: var(--wheel-glass-opacity, 1);
+  transition: fill .12s ease, stroke .12s ease, fill-opacity .12s ease, stroke-opacity .12s ease;
 }
 
 .playback-wheel-sector[data-adjustment="true"] {
   fill: var(--p-pc);
-  fill: color-mix(in srgb, var(--p-pc) 75%, transparent);
+  fill-opacity: calc(0.75 * var(--wheel-glass-opacity, 1));
 }
 
 .playback-wheel-sector[data-selected="true"] {
   fill: var(--p-primary);
   stroke: var(--p-primary);
-  fill-opacity: max(.45, var(--wheel-glass-opacity, 1));
+  fill-opacity: max(calc(0.45 * var(--wheel-glass-opacity, 1)), 0.15);
+  stroke-opacity: max(var(--wheel-glass-opacity, 1), 0.35);
 }
 
 .playback-wheel-sector[data-editable="true"] {
@@ -308,6 +310,20 @@
   text-shadow: 0 1px 4px var(--p-primary, #3b82f6);
 }
 
+.playback-wheel-crescent .playback-wheel-sector {
+  fill: var(--glass-bg-strong, rgba(20, 20, 24, 0.72));
+  stroke: var(--glass-edge, rgba(255, 255, 255, 0.2));
+  fill-opacity: var(--wheel-glass-opacity, 1);
+  stroke-opacity: var(--wheel-glass-opacity, 1);
+}
+
+.playback-wheel-crescent .playback-wheel-sector[data-selected="true"] {
+  fill: var(--p-primary, #3b82f6);
+  stroke: var(--p-primary, #3b82f6);
+  fill-opacity: max(calc(0.45 * var(--wheel-glass-opacity, 1)), 0.18);
+  stroke-opacity: max(var(--wheel-glass-opacity, 1), 0.4);
+}
+
 .playback-wheel-crescent-edge-anchor {
   position: absolute;
   top: 50%;
@@ -316,7 +332,7 @@
   transform: translateY(-50%);
   background: var(--glass-edge);
   border-radius: 3px;
-  opacity: .6;
+  opacity: calc(0.6 * var(--wheel-glass-opacity, 1));
   pointer-events: none;
 }
 

@@ -18,7 +18,6 @@ import PlaybackWheelDial, {
 import { SourceSelect } from "./SourceSelect";
 import "../../styles/playback-wheel-settings.css";
 
-const DIRECTIONS = [N_("上"), N_("右上"), N_("右"), N_("右下"), N_("下"), N_("左下"), N_("左"), N_("左上")] as const;
 const WHEEL_HAPTICS = [
   ["app", N_("跟随")], ["off", N_("关")], ["light", N_("轻")], ["medium", N_("中")], ["strong", N_("强")],
 ] as const satisfies readonly (readonly [PlaybackWheelHaptics, string])[];
@@ -57,17 +56,17 @@ function WheelPreview({ slots, sectors, index, transparency, canResize, onSelect
   };
 
   return <div className="ios-wheel-settings-preview">
-    <div className="ios-wheel-settings-dial" ref={dial} role="group" aria-label={tr("轮盘方向")}>
+    <div className="ios-wheel-settings-dial" ref={dial} role="group" aria-label={tr("轮盘动作")}>
       <PlaybackWheelDial sectors={sectors} selectedIndex={index} transparency={transparency} onSelect={onSelect}
         activeBoundaryAngle={boundaryAngle}
-        center={!selected ? <><strong>{tr(DIRECTIONS[index])}</strong><span>{tr("留空")}</span></> : undefined}
+        center={!selected ? <><strong>{tr("分区 {0}", String(index + 1))}</strong><span>{tr("留空")}</span></> : undefined}
         decorations={
           <>
             {slots.map((slot, slotIndex) => {
               if (slot.action !== null) return null;
               const point = wheelDialPoint(wheelSlotAngle(slotIndex), emptyRadius);
               return <Button key={`empty-${slotIndex}`} type="button" className="ios-wheel-settings-empty"
-                aria-label={`${tr(DIRECTIONS[slotIndex])} · ${tr("留空")}`}
+                aria-label={`${tr("分区 {0}", String(slotIndex + 1))} · ${tr("留空")}`}
                 aria-pressed={index === slotIndex}
                 style={{ left: `${100 * point.x / WHEEL_DIAL_VIEWBOX}%`, top: `${100 * point.y / WHEEL_DIAL_VIEWBOX}%` }}
                 onClick={() => onSelect(slotIndex)}>
@@ -166,7 +165,7 @@ export default function PlaybackWheelSettings() {
           </div>
           <div className="ios-wheel-settings-fields">
             <div className="ios-wheel-settings-field">
-              <div className="ios-settings-slider-heading">{tr(DIRECTIONS[index])}</div>
+              <div className="ios-settings-slider-heading">{tr("分区 {0}", String(index + 1))}</div>
               <SourceSelect value={draft[index]?.action ?? ""} label={tr("轮盘动作")}
                 groups={actionGroups.map(group => ({
                   label: "label" in group && group.label ? tr(group.label) : undefined,

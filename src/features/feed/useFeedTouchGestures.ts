@@ -176,10 +176,10 @@ export function useFeedTouchGestures({
     else arm();
     const width = point.width || 1;
     const zone = getGestureZone(point.x, point.width);
-    const edgeTriggerWidth = Math.min(48, Math.max(32, width * 0.1));
+    const edgeTriggerWidth = Math.min(100, Math.max(64, width * 0.24));
     const isEdge = point.x <= edgeTriggerWidth || point.x >= width - edgeTriggerWidth;
     const edgeSide: "left" | "right" = point.x <= width / 2 ? "left" : "right";
-    const useWheel = wheelEnabled && e.pointerType === "touch" && isEdge;
+    const useWheel = wheelEnabled && isEdge;
     const g = {
       x: point.x, y: point.y, startY: point.y, t: Date.now(), base: videoRef.current?.el()?.currentTime ?? playbackClock.getSnapshot(), width,
       mode: "idle" as const,
@@ -192,8 +192,8 @@ export function useFeedTouchGestures({
       timer: window.setTimeout(() => {
         const cur = gesture.current;
         if (!cur || cur.mode !== "idle") return;
-        if (useWheel) {
-          if (!document.hidden && wheel.start({ ...point, side: edgeSide }, edgeSide)) {
+        if (cur.useWheel) {
+          if (!document.hidden && wheel.start({ ...point, side: cur.edgeSide }, cur.edgeSide)) {
             cur.mode = "wheel";
             clearTap();
             window.clearTimeout(cueTimer.current);
@@ -249,11 +249,15 @@ export function useFeedTouchGestures({
     }
 
     if (g.mode === "idle") {
-      if (g.useWheel) {
-        const isInward = (g.edgeSide === "left" && dx > 16) || (g.edgeSide === "right" && dx < -16);
-        if (isInward && Math.abs(dx) > Math.abs(dy)) {
+      if (wheelEnabled) {
+        const isLeftSide = g.x <= (g.width || 360) / 2;
+        const edgeThreshold = Math.min(100, Math.max(64, (g.width || 360) * 0.24));
+        const startedAtEdge = isLeftSide ? g.x <= edgeThreshold : g.x >= (g.width || 360) - edgeThreshold;
+        const isInward = isLeftSide ? dx > 10 : dx < -10;
+        if (startedAtEdge && isInward && Math.abs(dx) > Math.abs(dy) * 0.5) {
           if (g.timer) window.clearTimeout(g.timer);
-          if (!document.hidden && wheel.start({ ...point, side: g.edgeSide }, g.edgeSide)) {
+          const side: "left" | "right" = isLeftSide ? "left" : "right";
+          if (!document.hidden && wheel.start({ ...point, side }, side)) {
             g.mode = "wheel";
             clearTap();
             window.clearTimeout(cueTimer.current);
