@@ -64,7 +64,7 @@ export function startSpeedHold(point: HoldPoint, step: number): SpeedHold {
 
 type SpeedDetent = Pick<SpeedHold, "step" | "anchorX" | "extremeX" | "direction">;
 
-function trackSpeedDetent(hold: SpeedDetent, x: number, maxStep: number): SpeedDetent {
+function trackSpeedDetent(hold: SpeedDetent, x: number, maxStep: number, notchPx: number): SpeedDetent {
   let { anchorX, extremeX, direction } = hold;
   const fromExtreme = x - extremeX;
   // Small jitter keeps the current direction; a real turn counts from the peak, not the old detent.
@@ -73,13 +73,19 @@ function trackSpeedDetent(hold: SpeedDetent, x: number, maxStep: number): SpeedD
     direction = fromExtreme > 0 ? 1 : -1;
   }
   if ((x - extremeX) * direction > 0) extremeX = x;
-  const notches = Math.trunc((x - anchorX) / HOLD_SPEED_NOTCH_PX);
+  const notches = Math.trunc((x - anchorX) / notchPx);
   const step = Math.max(0, Math.min(maxStep, hold.step + notches));
   const atEnd = direction === 1 && step === maxStep || direction === -1 && step === 0;
-  return { step, anchorX: atEnd ? extremeX : anchorX + (step - hold.step) * HOLD_SPEED_NOTCH_PX, extremeX, direction };
+  return { step, anchorX: atEnd ? extremeX : anchorX + (step - hold.step) * notchPx, extremeX, direction };
 }
 
-export function moveSpeedHold(hold: SpeedHold, point: HoldPoint, maxStep: number, canTune: boolean): SpeedHold {
+export function moveSpeedHold(
+  hold: SpeedHold,
+  point: HoldPoint,
+  maxStep: number,
+  canTune: boolean,
+  notchPx = HOLD_SPEED_NOTCH_PX,
+): SpeedHold {
   const boundary = point.height * LOCK_ZONE_FRACTION;
   const inUpperZone = point.width > 0 && point.height > 0 && point.x >= 0 && point.x <= point.width
     && point.y >= 0 && point.y <= boundary;
@@ -102,7 +108,7 @@ export function moveSpeedHold(hold: SpeedHold, point: HoldPoint, maxStep: number
   // A retreat cancels the lock and starts a fresh horizontal move.
   const tuning = hold.approachingLock
     ? { step: hold.step, anchorX: point.x, extremeX: point.x, direction: 0 as const }
-    : canTune ? trackSpeedDetent(hold, point.x, maxStep) : hold;
+    : canTune ? trackSpeedDetent(hold, point.x, maxStep, notchPx) : hold;
   const steer = hold.approachingLock || (Math.abs(dx) >= 12 && (rise <= 0 || Math.abs(dx) >= rise * .84));
   if (!steer && lowPoint === hold.lowPoint && tuning.step === hold.step && tuning.anchorX === hold.anchorX
     && tuning.extremeX === hold.extremeX && tuning.direction === hold.direction) return hold;

@@ -53,6 +53,8 @@ export function useFeedTouchGestures({
   rotated, fs, clean, setClean, idle, autoIdle, setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
   episodesLength, go, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast,
 }: Args) {
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [holdSpeed, setHoldSpeed] = useState(0);
   const [locked, setLocked] = useState<{ playKey: string; rate: number } | null>(null);
   const lockedRate = active && locked?.playKey === playKey ? locked.rate : 0;
@@ -63,6 +65,7 @@ export function useFeedTouchGestures({
   };
   const wheel = usePlaybackWheelGesture(wheelOptions && {
     ...wheelOptions,
+    rotated,
     setRate: value => { setLocked(null); wheelOptions.setRate(value); },
     shortcuts: { ...wheelOptions.shortcuts, lockControls },
   }, videoRef, playbackClock, lockedRate || rate, setHoldSpeed, value => setLocked({ playKey, rate: value }));
@@ -76,7 +79,7 @@ export function useFeedTouchGestures({
   const barScrub = useRef(false);
   const [barPct, setBarPct] = useState<number | null>(null);
   const gesture = useRef<{
-    x: number; y: number; startY: number; t: number; timer: number | null;
+    pointerId: number; x: number; y: number; startY: number; t: number; timer: number | null;
     mode: "idle" | "wheel" | "scrub" | "pan"; base: number; width: number; playing: boolean;
     revealOnly: boolean;
     zone: GestureZone; rect: HoldRect; rotation: HoldRotation;
@@ -150,7 +153,7 @@ export function useFeedTouchGestures({
       if (gesture.current?.timer) window.clearTimeout(gesture.current.timer);
       if (gesture.current?.mode === "scrub") {
         setScrub(null); scrubTarget.current = null;
-        if (gesture.current.playing && active) videoRef.current?.play();
+        if (gesture.current.playing && activeRef.current) videoRef.current?.play();
       }
       wheel.finish(true);
       gesture.current = null;
@@ -164,15 +167,21 @@ export function useFeedTouchGestures({
     else arm();
     const width = point.width || 1;
     const zone = getGestureZone(point.x, point.width);
+    const pointerId = e.pointerId;
     const g = {
-      x: point.x, y: point.y, startY: point.y, t: Date.now(), base: videoRef.current?.el()?.currentTime ?? playbackClock.getSnapshot(), width,
+      pointerId, x: point.x, y: point.y, startY: point.y, t: Date.now(), base: videoRef.current?.el()?.currentTime ?? playbackClock.getSnapshot(), width,
       mode: "idle" as const,
       zone, rect, rotation,
       playing: videoRef.current?.el()?.paused === false,
       revealOnly,
       timer: wheelEnabled ? window.setTimeout(() => {
         const cur = gesture.current;
-        if (!cur || cur.mode !== "idle" || document.hidden || !wheel.start(point)) return;
+        if (!cur || cur.pointerId !== pointerId || cur.mode !== "idle" || document.hidden) return;
+        const settled = pointersRef.current.get(pointerId);
+        const startPoint = settled ? { ...point, x: settled.x, y: settled.y } : point;
+        if (!wheel.start(startPoint)) return;
+        cur.x = startPoint.x;
+        cur.y = startPoint.y;
         cur.mode = "wheel";
         clearTap();
         window.clearTimeout(cueTimer.current);
@@ -199,7 +208,7 @@ export function useFeedTouchGestures({
       setZoom({ s, x: p.x0 + (mx - p.mx0), y: p.y0 + (my - p.my0), g: true });
       return;
     }
-    if (!g || isDesktop) return;
+    if (!g || isDesktop || !pointersRef.current.has(e.pointerId) || g.pointerId !== e.pointerId) return;
     const dx = point.x - g.x, dy = point.y - g.y;
 
     if (g.mode === "wheel") { wheel.move(point); return; }
@@ -262,7 +271,7 @@ export function useFeedTouchGestures({
       }
       setScrub(null);
       scrubTarget.current = null;
-      if (g.playing && active) videoRef.current?.play();
+      if (g.playing && activeRef.current) videoRef.current?.play();
       return;
     }
     /* 手机画面由指针手势独占；只有未进入长按的普通纵滑可以在松手时切集或切剧。 */
@@ -338,10 +347,12 @@ export function useFeedTouchGestures({
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("orientationchange", cancel);
+    window.addEventListener("blur", cancel);
     return () => {
       cancel();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("orientationchange", cancel);
+      window.removeEventListener("blur", cancel);
     };
     // Cancel in-flight touches when their player or geometry becomes stale.
     // eslint-disable-next-line react-hooks/exhaustive-deps

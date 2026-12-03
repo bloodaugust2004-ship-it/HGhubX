@@ -95,6 +95,7 @@ type Props = {
   selectedIndex: number | null;
   transparency?: number;
   pointerAngle?: number | null;
+  pointerProgress?: number | null;
   activeBoundaryAngle?: number | null;
   onSelect?: (index: number) => void;
   center?: ReactNode;
@@ -107,6 +108,7 @@ export default function PlaybackWheelDial({
   selectedIndex,
   transparency = 0,
   pointerAngle = null,
+  pointerProgress = null,
   activeBoundaryAngle = null,
   onSelect,
   center,
@@ -117,7 +119,9 @@ export default function PlaybackWheelDial({
   const style = { "--wheel-glass-opacity": Math.max(0, 1 - transparency / 100) } as CSSProperties;
   const boundaryInner = activeBoundaryAngle !== null ? wheelDialPoint(activeBoundaryAngle, WHEEL_INNER_RADIUS) : null;
   const boundaryOuter = activeBoundaryAngle !== null ? wheelDialPoint(activeBoundaryAngle, WHEEL_OUTER_RADIUS) : null;
-  const pointer = pointerAngle !== null ? wheelDialPoint(pointerAngle, WHEEL_INNER_RADIUS + 4) : null;
+  const pointerRadius = WHEEL_INNER_RADIUS + 4 + (pointerProgress ?? 0) * 14;
+  const pointerOrigin = pointerAngle !== null ? wheelDialPoint(pointerAngle, WHEEL_INNER_RADIUS) : null;
+  const pointer = pointerAngle !== null ? wheelDialPoint(pointerAngle, pointerRadius) : null;
 
   return (
     <div className="playback-wheel-dial-surface" data-high-transparency={transparency >= 90 || undefined} style={style}>
@@ -155,13 +159,22 @@ export default function PlaybackWheelDial({
             y2={boundaryOuter.y}
           />
         )}
-        {pointer && (
-          <circle
-            className="playback-wheel-pointer"
-            cx={pointer.x}
-            cy={pointer.y}
-            r={3.2}
-          />
+        {pointerOrigin && pointer && (
+          <>
+            <line
+              className="playback-wheel-pointer-ray"
+              x1={pointerOrigin.x}
+              y1={pointerOrigin.y}
+              x2={pointer.x}
+              y2={pointer.y}
+            />
+            <circle
+              className="playback-wheel-pointer"
+              cx={pointer.x}
+              cy={pointer.y}
+              r={3.5}
+            />
+          </>
         )}
       </svg>
       {sectors.map(sector => {
@@ -175,7 +188,7 @@ export default function PlaybackWheelDial({
             aria-hidden="true"
           >
             <PlaybackWheelGlyph action={sector.action} size={18} />
-            {sector.angle >= 37 && <span className="playback-wheel-slot-label">{wheelActionLabel(sector.action)}</span>}
+            {sector.angle >= 40 && <span className="playback-wheel-slot-label">{wheelActionLabel(sector.action)}</span>}
           </span>
         );
       })}

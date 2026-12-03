@@ -113,6 +113,7 @@
 | 2026-12-03 | 播放轮盘横竖屏联动与动作下架 | 横竖屏各自独立配置易漂移；旧配置残留切集区/上一集/下一集/播放暂停动作仍被渲染 | 两个方向共用默认但缺少联动开关，下架动作未归一化 | 默认横竖屏联动、拆开以竖屏为横屏起点；下架动作（episode/episodePrev/episodeNext/playPause）normalize 归 null，屏幕播放暂停按钮保留为硬编码 UI | [轮盘模型](../src/shared/model/playbackWheel.ts)、[偏好状态](../src/shared/model/store.tsx)（既有 storage-migration 与 gesture 用例适配） |
 
 | 2026-12-03 | 轮盘分屏偏好升级 | 升级后自定义横屏布局被竖屏覆盖；分开设置后「画面按钮」提示只统计竖屏 | 把缺少分开设置标记的存档当作显式关闭，提示仍读取单一方向 | 首次迁移保留归一化后仍有差异的横竖屏布局；提示按实际配置方向统计 | [偏好迁移](../src/shared/model/store.tsx)、[画面按钮设置](../src/features/settings/PlaybackControlSettings.tsx) |
+| 2026-12-04 | 播放轮盘侧边唤出受限、静音音量跳变与编辑/主题对比缺陷 | 屏幕边缘长按时圆盘内缩而手势仍按原指尖固定阈值计算导致选区/调节不可达、浮标顶边/刘海压叠且被首页底栏遮挡；静音态上滑音量从 0% 突跳至 ~70%；70% 透明度深色选中态与浅色浮层对比度不足且 Android 漏关 `backdrop-filter`；3+ 扇区缩小时邻居超 180°、增删动作挤窄新扇区，设置挂载即写盘且缺键盘选中 | CSS 夹紧中心未与 JS 手势舞台/安全区/底栏同步，固定 `16/38/18` 阈值未随可用边距缩放；`volume` 调节误用 `initial` 替代静音基线 `0`；选中态 `0.16` 透明白配黑字且未纳入 `.plat-android` 禁用模糊规则；`resizeWheelBoundary` 无上限水满分配，设置编辑器用 5 组 `useEffect` 镜像同步且缺绑定扇区 `<Button>` | JS 与 CSS 统一计算舞台尺寸、安全区（含首页 `bottomInset` 与 `.fs-landscape` 轴映射）和夹紧中心，近边按可用位移缩放选区/锁定/死区/连续跨度，顶部浮标自动下翻并受水平安全区限宽；静音起调改用 `0` 基线并在 0/1 饱和重锚；修复暗/浅色主题选中与衬底对比度及 `.plat-android` 无模糊兜底；轮盘模型补上限水满分配与 `setWheelSlotAction`，编辑器去镜像直连 store 并补全扇区无障碍按钮 | [`scripts/test-playback-wheel.mjs`](../scripts/test-playback-wheel.mjs)（`src/features/feed/usePlaybackWheelGesture.ts`、`PlaybackWheelOverlay.tsx`、`playbackWheel.ts`、`PlaybackWheelSettings.tsx`） |
 
 新回归的追加方式：
 

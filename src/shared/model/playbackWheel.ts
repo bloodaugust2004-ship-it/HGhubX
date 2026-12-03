@@ -201,12 +201,62 @@ export function wheelSectorAt(sectors: readonly WheelSector[], angle: number): W
   return sectors.find(sector => first.start + offset < sector.end) ?? first;
 }
 
+function maxWheelSectorAngle(sectorCount: number) {
+  return sectorCount === 2
+    ? 360 - MIN_WHEEL_SECTOR_ANGLE
+    : Math.min(MAX_WHEEL_SECTOR_ANGLE, 360 - MIN_WHEEL_SECTOR_ANGLE * (sectorCount - 1));
+}
+
+function distributeExtraAngles(
+  sectors: readonly WheelSector[],
+  pool: number,
+  maxSectorAngle: number,
+): Map<number, number> {
+  const redistributed = new Map<number, number>();
+  if (!sectors.length) return redistributed;
+  let remainingPool = Math.max(0, pool);
+  const caps = sectors.map(() => maxSectorAngle - MIN_WHEEL_SECTOR_ANGLE);
+  const baseExtras = sectors.map(sector => Math.max(0, sector.angle - MIN_WHEEL_SECTOR_ANGLE));
+  const alloc = sectors.map(() => 0);
+  const active = sectors.map((_, i) => i);
+
+  while (remainingPool > 1e-6 && active.length > 0) {
+    const weightSum = active.reduce((sum, i) => sum + baseExtras[i], 0);
+    let used = 0;
+    let capped = false;
+    for (let k = active.length - 1; k >= 0; k--) {
+      const i = active[k];
+      const room = caps[i] - alloc[i];
+      const share = weightSum > 1e-6 ? remainingPool * (baseExtras[i] / weightSum) : remainingPool / active.length;
+      if (share >= room - 1e-6) {
+        alloc[i] = caps[i];
+        used += room;
+        active.splice(k, 1);
+        capped = true;
+      }
+    }
+    if (!capped) {
+      for (const i of active) {
+        const share = weightSum > 1e-6 ? remainingPool * (baseExtras[i] / weightSum) : remainingPool / active.length;
+        alloc[i] += share;
+        used += share;
+      }
+      remainingPool -= used;
+      break;
+    }
+    remainingPool -= used;
+  }
+
+  sectors.forEach((sector, i) => redistributed.set(sector.index, MIN_WHEEL_SECTOR_ANGLE + alloc[i]));
+  return redistributed;
+}
+
 /** Unwrapped angle limits of the boundary clockwise from the selected slot. */
 export function wheelBoundaryBounds(sectors: readonly WheelSector[], slotIndex: number): { min: number; max: number } | undefined {
   const position = sectors.findIndex(sector => sector.index === slotIndex);
   if (position < 0 || sectors.length < 2) return undefined;
   const selected = sectors[position];
-  const maxAngle = Math.min(MAX_WHEEL_SECTOR_ANGLE, 360 - MIN_WHEEL_SECTOR_ANGLE * (sectors.length - 1));
+  const maxAngle = maxWheelSectorAngle(sectors.length);
   return { min: selected.start + MIN_WHEEL_SECTOR_ANGLE, max: selected.start + maxAngle };
 }
 
@@ -231,30 +281,16 @@ export function resizeWheelBoundary(slots: readonly WheelSlot[], slotIndex: numb
   const position = sectors.findIndex(sector => sector.index === slotIndex);
   if (position < 0 || sectors.length < 2 || !Number.isFinite(deltaDegrees)) return [...slots];
   const selected = sectors[position];
-  const maxAngle = Math.min(MAX_WHEEL_SECTOR_ANGLE, 360 - MIN_WHEEL_SECTOR_ANGLE * (sectors.length - 1));
+  const maxAngle = maxWheelSectorAngle(sectors.length);
   const target = clamp(selected.angle + deltaDegrees, MIN_WHEEL_SECTOR_ANGLE, maxAngle);
   if (Math.abs(target - selected.angle) < 1e-6) return [...slots];
 
   // Keep the dragged area under direct control and redistribute the remaining
-  // degrees over every other area.  This makes the slider a real 24°–180°
-  // control instead of a proxy for the distance to the next fixed anchor.
+  // degrees over every other area, respecting the per-sector cap.
   const other = sectors.filter((_, index) => index !== position);
   const remaining = 360 - target;
   const available = remaining - other.length * MIN_WHEEL_SECTOR_ANGLE;
-  const extras = other.map(sector => Math.max(0, sector.angle - MIN_WHEEL_SECTOR_ANGLE));
-  const extraSum = extras.reduce((sum, value) => sum + value, 0);
-  const redistributed = new Map<number, number>();
-  if (available <= 0) {
-    other.forEach(sector => redistributed.set(sector.index, MIN_WHEEL_SECTOR_ANGLE));
-  } else if (extraSum <= 1e-6) {
-    const each = available / other.length;
-    other.forEach(sector => redistributed.set(sector.index, MIN_WHEEL_SECTOR_ANGLE + each));
-  } else {
-    other.forEach((sector, index) => redistributed.set(
-      sector.index,
-      MIN_WHEEL_SECTOR_ANGLE + available * extras[index] / extraSum,
-    ));
-  }
+  const redistributed = distributeExtraAngles(other, available, maxAngle);
 
   const angles = sectors.map((sector, index) => index === position ? target : redistributed.get(sector.index) ?? MIN_WHEEL_SECTOR_ANGLE);
   // Anchor the reconstruction at the dragged region's start so its end edge
@@ -272,4 +308,93 @@ export function resizeWheelBoundary(slots: readonly WheelSlot[], slotIndex: numb
     cursor = end;
   }
   return slots.map((slot, index) => ({ ...slot, ...settings.get(index) }));
+}
+
+/** Update a slot's action while preserving custom sector proportions and valid boundaries. */
+export function setWheelSlotAction(slots: readonly WheelSlot[], slotIndex: number, action: WheelAction | null): WheelSlot[] {
+  const existing = slots[slotIndex];
+  if (!existing || existing.action === action) return [...slots];
+
+  // Replacing an active slot's action keeps existing geometry intact.
+  if (existing.action !== null && action !== null) {
+    return slots.map((slot, index) => index === slotIndex ? { ...slot, action } : slot);
+  }
+
+  const prevSectors = wheelSectors(slots);
+
+  // Clearing an active slot: absorb its degrees cleanly without snapping other custom widths.
+  if (action === null) {
+    const remaining = prevSectors.filter(sector => sector.index !== slotIndex);
+    if (remaining.length < 2) {
+      return slots.map((slot, index) => index === slotIndex
+        ? { action: null, weight: 1 }
+        : { action: slot.action, weight: 1 });
+    }
+    const maxAngle = maxWheelSectorAngle(remaining.length);
+    const pool = 360 - remaining.length * MIN_WHEEL_SECTOR_ANGLE;
+    const redistributed = distributeExtraAngles(remaining, pool, maxAngle);
+    const circleStart = remaining[0].start;
+    let cursor = circleStart;
+    const settings = new Map<number, { weight: number; boundary: WheelBoundary }>();
+    remaining.forEach((sector, position) => {
+      const angle = redistributed.get(sector.index) ?? MIN_WHEEL_SECTOR_ANGLE;
+      const end = position === remaining.length - 1 ? circleStart + 360 : cursor + angle;
+      const next = remaining[(position + 1) % remaining.length].index;
+      settings.set(sector.index, { weight: angle, boundary: { next, end: wrapAngle(end) } });
+      cursor = end;
+    });
+    return slots.map((slot, index) => {
+      if (index === slotIndex) return { action: null, weight: 1 };
+      const update = settings.get(index);
+      return update ? { action: slot.action, ...update } : { action: slot.action, weight: 1 };
+    });
+  }
+
+  // Binding an empty slot: allocate a fair degree share without squeezing it to ~1°.
+  if (prevSectors.length === 0) {
+    return slots.map((slot, index) => index === slotIndex ? { action, weight: 360 } : { action: null, weight: 1 });
+  }
+  if (prevSectors.length === 1) {
+    return resetWheelWidths(slots.map((slot, index) => index === slotIndex ? { action, weight: 1 } : { action: slot.action, weight: 1 }));
+  }
+
+  const nextCount = prevSectors.length + 1;
+  const maxShare = 360 - prevSectors.length * MIN_WHEEL_SECTOR_ANGLE;
+  const targetAngle = Math.min(maxWheelSectorAngle(nextCount), maxShare, Math.max(MIN_WHEEL_SECTOR_ANGLE, 360 / nextCount));
+  const remainingPool = 360 - targetAngle - prevSectors.length * MIN_WHEEL_SECTOR_ANGLE;
+  const shrunk = distributeExtraAngles(prevSectors, remainingPool, maxWheelSectorAngle(nextCount));
+
+  // Insert in slot-index order and place its center near the shared edge of its neighbors.
+  let insertPos = prevSectors.findIndex(sector => sector.index > slotIndex);
+  if (insertPos < 0) insertPos = prevSectors.length;
+  const prevNeighbor = prevSectors[(insertPos - 1 + prevSectors.length) % prevSectors.length];
+  const prevReducedAngle = shrunk.get(prevNeighbor.index) ?? MIN_WHEEL_SECTOR_ANGLE;
+  const prevGiven = prevNeighbor.angle - prevReducedAngle;
+  const newStart = prevNeighbor.end - prevGiven - (targetAngle - prevGiven) * 0.5;
+
+  const combined: { index: number; angle: number }[] = [];
+  prevSectors.forEach((sector, i) => {
+    if (i === insertPos) combined.push({ index: slotIndex, angle: targetAngle });
+    combined.push({ index: sector.index, angle: shrunk.get(sector.index) ?? MIN_WHEEL_SECTOR_ANGLE });
+  });
+  if (insertPos === prevSectors.length) combined.push({ index: slotIndex, angle: targetAngle });
+
+  const newPosInCombined = combined.findIndex(entry => entry.index === slotIndex);
+  let cursor = newStart;
+  const settings = new Map<number, { weight: number; boundary: WheelBoundary }>();
+  for (let step = 0; step < combined.length; step++) {
+    const pos = (newPosInCombined + step) % combined.length;
+    const entry = combined[pos];
+    const end = step === combined.length - 1 ? newStart + 360 : cursor + entry.angle;
+    const next = combined[(pos + 1) % combined.length].index;
+    settings.set(entry.index, { weight: entry.angle, boundary: { next, end: wrapAngle(end) } });
+    cursor = end;
+  }
+
+  return slots.map((slot, index) => {
+    const nextAction = index === slotIndex ? action : slot.action;
+    if (nextAction === null) return { action: null, weight: 1 };
+    const update = settings.get(index);
+    return update ? { action: nextAction, ...update } : { action: nextAction, weight: 1 };
+  });
 }

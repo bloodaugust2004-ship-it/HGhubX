@@ -6,9 +6,13 @@ import type { PlaybackClock, VideoHandle } from "../playback";
 import { clampGestureSeek, moveSpeedHold, startSpeedHold, TAP_JUMP_SECS, type HoldPoint, type MobileGestureCue, type SpeedHold } from "./mobileHold";
 import { triggerHaptic, type HapticKind } from "../../shared/lib/haptics";
 
+export type WheelSafeInsets = { top: number; right: number; bottom: number; left: number };
+
 export type WheelPlaybackOptions = {
   slots: WheelSlot[];
   haptics: PlaybackWheelHaptics;
+  rotated?: boolean;
+  bottomInset?: number;
   setVolume: (volume: number) => void;
   setRate: (rate: number) => void;
   shortcuts: Partial<Record<WheelAction, () => void>>;
@@ -17,6 +21,7 @@ export type WheelPlaybackOptions = {
 type VolumeAdjustment = {
   action: "volume";
   value: number;
+  startVolume: number;
   initial: number;
   muted: boolean;
   latchPoint: HoldPoint;
@@ -52,10 +57,14 @@ type Adjustment =
 
 type Session = {
   origin: HoldPoint;
+  dialCenter: { x: number; y: number };
+  wheelSize: number;
+  safe: WheelSafeInsets;
   sectors: WheelSector[];
   video: HTMLVideoElement;
   selectedIndex: number | null;
   pointerAngle: number | null;
+  pointerProgress: number | null;
   haptics: PlaybackWheelHaptics;
   lastPulse: number;
   adjustment?: Adjustment;
@@ -64,15 +73,22 @@ type Session = {
 export type WheelDisplay = {
   sectors: WheelSector[];
   origin: HoldPoint;
+  dialCenter: { x: number; y: number };
+  wheelSize: number;
+  safeInsets: WheelSafeInsets;
+  stageSize: { width: number; height: number };
   selectedIndex: number | null;
   pointerAngle?: number | null;
+  pointerProgress?: number | null;
   adjustment?: { action: Exclude<Adjustment["action"], "rate">; value: string; armed: boolean };
   speedCue?: Extract<MobileGestureCue, { kind: "fast" }>;
 };
 
 const SELECT_DISTANCE = 16;
-const LATCH_DISTANCE = 38;
+const LATCH_DISTANCE = 46;
 const DEADZONE_PIXELS = 18;
+const SECTOR_HYSTERESIS_DEG = 3.5;
+const STAGE_MARGIN = 8;
 const WHEEL_HAPTIC_INTERVAL_MS = 45;
 const RATE_STEPS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const RATE_STEPS_DESCENDING = [...RATE_STEPS].reverse();
@@ -80,10 +96,103 @@ const CONTINUOUS_ACTIONS = new Set<WheelAction>(["volume", "seek", "rate"]);
 
 const clampVolume = (volume: number) => Math.max(0, Math.min(1, volume));
 
+function readCssPx(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  return /^-?\d+(\.\d+)?px$/.test(trimmed) ? parseFloat(trimmed) : null;
+}
+
+function measureStageSafeInsets(video: HTMLVideoElement, rotated: boolean, bottomInset: number): WheelSafeInsets {
+  const root = video.closest(".player-root") ?? document.documentElement;
+  const style = getComputedStyle(root);
+  let top = readCssPx(style.getPropertyValue("--sat"));
+  let right = readCssPx(style.getPropertyValue("--sar"));
+  let bottom = readCssPx(style.getPropertyValue("--sab"));
+  let left = readCssPx(style.getPropertyValue("--sal"));
+
+  if (top === null || right === null || bottom === null || left === null) {
+    const probe = document.createElement("div");
+    probe.style.cssText =
+      "position:absolute;inset:0;visibility:hidden;pointer-events:none;" +
+      "padding:var(--sat,0px) var(--sar,0px) var(--sab,0px) var(--sal,0px);";
+    root.appendChild(probe);
+    const computed = getComputedStyle(probe);
+    top = parseFloat(computed.paddingTop) || 0;
+    right = parseFloat(computed.paddingRight) || 0;
+    bottom = parseFloat(computed.paddingBottom) || 0;
+    left = parseFloat(computed.paddingLeft) || 0;
+    probe.remove();
+  }
+
+  return rotated
+    ? { top: right, right: bottom, bottom: left, left: top }
+    : { top, right, bottom: bottom + bottomInset, left };
+}
+
+function computeStageLayout(origin: HoldPoint, safe: WheelSafeInsets) {
+  const availW = Math.max(0, origin.width - safe.left - safe.right - STAGE_MARGIN * 2);
+  const availH = Math.max(0, origin.height - safe.top - safe.bottom - STAGE_MARGIN * 2);
+  const minDim = Math.min(availW, availH);
+  const wheelSize = Math.max(120, Math.min(276, Math.min(origin.width, origin.height) - 52, minDim));
+  const half = wheelSize / 2;
+  const minCx = safe.left + STAGE_MARGIN + half;
+  const maxCx = origin.width - safe.right - STAGE_MARGIN - half;
+  const minCy = safe.top + STAGE_MARGIN + half;
+  const maxCy = origin.height - safe.bottom - STAGE_MARGIN - half;
+  const x = minCx <= maxCx ? Math.max(minCx, Math.min(maxCx, origin.x)) : (safe.left + origin.width - safe.right) / 2;
+  const y = minCy <= maxCy ? Math.max(minCy, Math.min(maxCy, origin.y)) : (safe.top + origin.height - safe.bottom) / 2;
+  return { dialCenter: { x, y }, wheelSize };
+}
+
+function availableTravel(pt: HoldPoint, ux: number, uy: number, safe: WheelSafeInsets): number {
+  const minX = safe.left;
+  const maxX = Math.max(minX, pt.width - safe.right);
+  const minY = safe.top;
+  const maxY = Math.max(minY, pt.height - safe.bottom);
+  let t = Infinity;
+  if (ux > 1e-4) t = Math.min(t, Math.max(0, maxX - pt.x) / ux);
+  else if (ux < -1e-4) t = Math.min(t, Math.max(0, pt.x - minX) / -ux);
+  if (uy > 1e-4) t = Math.min(t, Math.max(0, maxY - pt.y) / uy);
+  else if (uy < -1e-4) t = Math.min(t, Math.max(0, pt.y - minY) / -uy);
+  return Number.isFinite(t) ? t : Math.max(pt.width, pt.height);
+}
+
+function edgeThresholds(origin: HoldPoint, dx: number, dy: number, distance: number, safe: WheelSafeInsets) {
+  if (distance < 1e-4) return { select: SELECT_DISTANCE, latch: LATCH_DISTANCE };
+  const avail = availableTravel(origin, dx / distance, dy / distance, safe);
+  const select = avail < 16
+    ? Math.max(2, Math.round(avail * 0.25))
+    : avail < SELECT_DISTANCE * 2.2
+      ? Math.min(SELECT_DISTANCE, Math.max(5, Math.round(avail * 0.35)))
+      : SELECT_DISTANCE;
+  const latch = avail < 16
+    ? Math.max(4, Math.round(avail * 0.48))
+    : avail < 22
+      ? Math.max(8, Math.round(avail * 0.55))
+      : avail < LATCH_DISTANCE * 1.45
+        ? Math.min(LATCH_DISTANCE, Math.max(11, Math.round(avail * 0.68)))
+        : LATCH_DISTANCE;
+  return { select, latch };
+}
+
+function axisDeadzone(latchPoint: HoldPoint, delta: number, axis: "x" | "y", safe: WheelSafeInsets) {
+  if (Math.abs(delta) < 1e-4) return DEADZONE_PIXELS;
+  const dir = delta > 0 ? 1 : -1;
+  const avail = axis === "x"
+    ? availableTravel(latchPoint, dir, 0, safe)
+    : availableTravel(latchPoint, 0, dir, safe);
+  if (avail < 24) {
+    return avail <= 12
+      ? Math.max(1, Math.round(avail * 0.16))
+      : Math.max(2, Math.round(avail * 0.25));
+  }
+  return avail < DEADZONE_PIXELS * 2 ? Math.min(DEADZONE_PIXELS, Math.max(6, Math.round(avail * 0.35))) : DEADZONE_PIXELS;
+}
+
 function feedback(session: Session, kind: HapticKind) {
   if (session.haptics === "off") return;
   const now = performance.now();
-  if (now - session.lastPulse < WHEEL_HAPTIC_INTERVAL_MS) return;
+  if (kind !== "medium" && now - session.lastPulse < WHEEL_HAPTIC_INTERVAL_MS) return;
   session.lastPulse = now;
   triggerHaptic(kind, session.haptics === "app" ? undefined : session.haptics);
 }
@@ -91,9 +200,21 @@ function feedback(session: Session, kind: HapticKind) {
 function selectedSector(session: Session, point: HoldPoint) {
   const dx = point.x - session.origin.x;
   const dy = point.y - session.origin.y;
-  return Math.hypot(dx, dy) >= SELECT_DISTANCE
-    ? wheelSectorAt(session.sectors, Math.atan2(dx, -dy) * 180 / Math.PI)
-    : undefined;
+  const distance = Math.hypot(dx, dy);
+  const { select } = edgeThresholds(session.origin, dx, dy, distance, session.safe);
+  if (distance < select) return undefined;
+  const rawAngle = Math.atan2(dx, -dy) * 180 / Math.PI;
+  return applyHysteresis(session.sectors, session.selectedIndex, rawAngle, wheelSectorAt(session.sectors, rawAngle));
+}
+
+function applyHysteresis(sectors: readonly WheelSector[], prevIndex: number | null, rawAngle: number, candidate: WheelSector | undefined) {
+  if (prevIndex === null || !candidate || candidate.index === prevIndex) return candidate;
+  const prev = sectors.find(sector => sector.index === prevIndex);
+  if (!prev) return candidate;
+  const rel = ((rawAngle - prev.start) % 360 + 360) % 360;
+  const distPastEnd = rel >= prev.angle ? rel - prev.angle : 360;
+  const distBeforeStart = rel > prev.angle ? 360 - rel : 360;
+  return Math.min(distPastEnd, distBeforeStart) < SECTOR_HYSTERESIS_DEG ? prev : candidate;
 }
 
 export function usePlaybackWheelGesture(
@@ -116,17 +237,33 @@ export function usePlaybackWheelGesture(
     if (!config || !video || !handle?.isActive()) return false;
     const sectors = wheelSectors(config.slots);
     if (!sectors.length) return false;
+    const safe = measureStageSafeInsets(video, config.rotated ?? false, config.bottomInset ?? 0);
+    const { dialCenter, wheelSize } = computeStageLayout(origin, safe);
     const session: Session = {
       origin,
+      dialCenter,
+      wheelSize,
+      safe,
       sectors,
       video,
       selectedIndex: null,
       pointerAngle: null,
+      pointerProgress: null,
       haptics: config.haptics,
       lastPulse: -Infinity,
     };
     current.current = session;
-    setDisplay({ origin, sectors, selectedIndex: null, pointerAngle: null });
+    setDisplay({
+      origin,
+      dialCenter,
+      wheelSize,
+      safeInsets: safe,
+      stageSize: { width: origin.width, height: origin.height },
+      sectors,
+      selectedIndex: null,
+      pointerAngle: null,
+      pointerProgress: null,
+    });
     feedback(session, "medium");
     return true;
   };
@@ -135,41 +272,62 @@ export function usePlaybackWheelGesture(
     const session = current.current;
     const config = latest.current;
     if (!session || !config) return;
-    const { origin, sectors, video } = session;
+    const { origin, dialCenter, wheelSize, safe, sectors, video } = session;
+    const stageSize = { width: origin.width, height: origin.height };
     const dx = point.x - origin.x;
     const dy = point.y - origin.y;
     const distance = Math.hypot(dx, dy);
 
     if (!session.adjustment) {
-      // Not yet in an adjustment: track sector selection
-      const rawAngle = distance >= SELECT_DISTANCE ? Math.atan2(dx, -dy) * 180 / Math.PI : null;
-      const sector = rawAngle !== null ? wheelSectorAt(sectors, rawAngle) : undefined;
+      const thresholds = edgeThresholds(origin, dx, dy, distance, safe);
+      const rawAngle = distance >= thresholds.select ? Math.atan2(dx, -dy) * 180 / Math.PI : null;
+      const rawSector = rawAngle !== null ? wheelSectorAt(sectors, rawAngle) : undefined;
+      const sector = rawAngle !== null ? applyHysteresis(sectors, session.selectedIndex, rawAngle, rawSector) : undefined;
       const selectedIndex = sector?.index ?? null;
       const pointerAngle = rawAngle !== null ? Math.round(rawAngle / 2) * 2 : null;
+      const pointerProgress = rawAngle !== null ? Math.min(1, distance / thresholds.latch) : null;
 
-      if (selectedIndex !== session.selectedIndex || pointerAngle !== session.pointerAngle) {
+      if (
+        selectedIndex !== session.selectedIndex
+        || pointerAngle !== session.pointerAngle
+        || Math.abs((pointerProgress ?? -1) - (session.pointerProgress ?? -1)) >= 0.08
+      ) {
         const changedSector = selectedIndex !== session.selectedIndex;
         session.selectedIndex = selectedIndex;
         session.pointerAngle = pointerAngle;
-        setDisplay({ origin, sectors, selectedIndex, pointerAngle });
+        session.pointerProgress = pointerProgress;
+        setDisplay({
+          origin,
+          dialCenter,
+          wheelSize,
+          safeInsets: safe,
+          stageSize,
+          sectors,
+          selectedIndex,
+          pointerAngle,
+          pointerProgress,
+        });
         if (changedSector && sector) feedback(session, "tick");
       }
 
-      // Enter continuous control sector when passing LATCH_DISTANCE
-      if (sector && CONTINUOUS_ACTIONS.has(sector.action) && distance >= LATCH_DISTANCE) {
+      // Enter continuous control sector when passing edge-aware latch threshold
+      if (sector && CONTINUOUS_ACTIONS.has(sector.action) && distance >= thresholds.latch) {
         switch (sector.action) {
-          case "volume":
+          case "volume": {
+            const initialVol = video.muted ? 0 : video.volume;
             session.adjustment = {
               action: "volume",
-              value: video.muted ? 0 : video.volume,
+              value: initialVol,
+              startVolume: initialVol,
               initial: video.volume,
               muted: video.muted,
               latchPoint: point,
               anchorPoint: point,
               armed: false,
-              lastTickStep: Math.round((video.muted ? 0 : video.volume) * 20),
+              lastTickStep: Math.round(initialVol * 20),
             };
             break;
+          }
           case "seek":
             if (Number.isFinite(video.duration) && video.duration > 0) {
               session.adjustment = {
@@ -200,7 +358,6 @@ export function usePlaybackWheelGesture(
         }
 
         if (session.adjustment) {
-          // Distinct tactile feedback when entering the adjustment zone
           feedback(session, "medium");
         }
       }
@@ -215,23 +372,36 @@ export function usePlaybackWheelGesture(
     switch (adjustment.action) {
       case "volume": {
         if (!adjustment.armed) {
-          const moveDist = Math.abs(point.y - adjustment.latchPoint.y);
-          if (moveDist >= DEADZONE_PIXELS) {
+          const dyLatch = point.y - adjustment.latchPoint.y;
+          const deadzone = axisDeadzone(adjustment.latchPoint, dyLatch, "y", safe);
+          if (Math.abs(dyLatch) >= deadzone) {
             adjustment.armed = true;
-            adjustment.anchorPoint = point;
+            adjustment.anchorPoint = { ...point, y: adjustment.latchPoint.y + Math.sign(dyLatch) * deadzone };
             feedback(session, "tick");
           }
         }
         armed = adjustment.armed;
         if (adjustment.armed) {
           const deltaY = adjustment.anchorPoint.y - point.y;
-          const rangePx = Math.max(180, Math.min(point.height * 0.45, 260));
-          const next = clampVolume(adjustment.initial + deltaY / rangePx);
+          const nominalRangePx = Math.max(180, Math.min(point.height * 0.45, 260));
+          const availAnchor = deltaY >= 0
+            ? Math.max(0, adjustment.anchorPoint.y - safe.top)
+            : Math.max(0, point.height - safe.bottom - adjustment.anchorPoint.y);
+          const rangePx = availAnchor < 24
+            ? Math.max(12, availAnchor * 1.5)
+            : availAnchor < nominalRangePx * 0.7
+              ? Math.min(nominalRangePx, Math.max(36, availAnchor * 1.35))
+              : nominalRangePx;
+          const next = clampVolume(adjustment.startVolume + deltaY / rangePx);
+          if (next === 0 || next === 1) {
+            adjustment.startVolume = next;
+            adjustment.anchorPoint = point;
+          }
           if (next !== adjustment.value) {
             video.volume = next;
             video.muted = next === 0;
             adjustment.value = next;
-            const step = Math.round(next * 20); // 5% ticks
+            const step = Math.round(next * 20);
             if (step !== adjustment.lastTickStep) {
               adjustment.lastTickStep = step;
               feedback(session, "tick");
@@ -243,17 +413,26 @@ export function usePlaybackWheelGesture(
       }
       case "seek": {
         if (!adjustment.armed) {
-          const moveDist = Math.abs(point.x - adjustment.latchPoint.x);
-          if (moveDist >= DEADZONE_PIXELS) {
+          const dxLatch = point.x - adjustment.latchPoint.x;
+          const deadzone = axisDeadzone(adjustment.latchPoint, dxLatch, "x", safe);
+          if (Math.abs(dxLatch) >= deadzone) {
             adjustment.armed = true;
-            adjustment.anchorPoint = point;
+            adjustment.anchorPoint = { ...point, x: adjustment.latchPoint.x + Math.sign(dxLatch) * deadzone };
             feedback(session, "tick");
           }
         }
         armed = adjustment.armed;
         if (adjustment.armed && Number.isFinite(video.duration) && video.duration > 0) {
           const deltaX = point.x - adjustment.anchorPoint.x;
-          const spanWidth = Math.max(point.width * 0.75, 200);
+          const nominalSpan = Math.max(point.width * 0.75, 200);
+          const availAnchor = deltaX >= 0
+            ? Math.max(0, point.width - safe.right - adjustment.anchorPoint.x)
+            : Math.max(0, adjustment.anchorPoint.x - safe.left);
+          const spanWidth = availAnchor < 24
+            ? Math.max(12, availAnchor * 1.6)
+            : availAnchor < nominalSpan * 0.55
+              ? Math.min(nominalSpan, Math.max(36, availAnchor * 1.6))
+              : nominalSpan;
           const maxOffsetSec = Math.min(Math.max(video.duration, 30), 180);
           const offset = deltaX * maxOffsetSec / spanWidth;
           const target = clampGestureSeek(adjustment.initial + offset, video.duration);
@@ -269,10 +448,23 @@ export function usePlaybackWheelGesture(
       }
       case "rate": {
         const before = adjustment.hold;
-        const startsTuning = !adjustment.tuning && Math.abs(point.x - adjustment.latchPoint.x) >= DEADZONE_PIXELS;
-        const detent = startsTuning ? { ...before, anchorX: point.x, extremeX: point.x } : before;
+        const dxLatch = point.x - adjustment.latchPoint.x;
+        const availDir = dxLatch >= 0
+          ? availableTravel(adjustment.latchPoint, 1, 0, safe)
+          : availableTravel(adjustment.latchPoint, -1, 0, safe);
+        const baseDeadzone = axisDeadzone(adjustment.latchPoint, dxLatch, "x", safe);
+        const deadzone = availDir < 24
+          ? 0
+          : availDir < 64
+            ? Math.min(baseDeadzone, Math.round((availDir - 24) * 0.45))
+            : baseDeadzone;
+        const startsTuning = !adjustment.tuning && Math.abs(dxLatch) >= Math.max(0.5, deadzone);
+        const detent = startsTuning && deadzone > 0
+          ? { ...before, anchorX: point.x, extremeX: point.x }
+          : before;
+        const notchPx = availDir < 64 ? Math.max(3, Math.round(availDir * 0.45)) : undefined;
         const lastStep = adjustment.rates.length - 1;
-        const hold = moveSpeedHold(detent, point, lastStep, adjustment.tuning || startsTuning);
+        const hold = moveSpeedHold(detent, point, lastStep, adjustment.tuning || startsTuning, notchPx);
         adjustment.hold = hold;
         const rate = adjustment.rates[hold.step];
         const changed = hold.step !== before.step;
@@ -284,7 +476,13 @@ export function usePlaybackWheelGesture(
         }
         if (!hold.approachingLock && startsTuning) adjustment.tuning = true;
         setDisplay(prev => prev?.speedCue?.rate === rate && prev.speedCue.armed === hold.armed ? prev : {
-          origin, sectors, selectedIndex: session.selectedIndex,
+          origin,
+          dialCenter,
+          wheelSize,
+          safeInsets: safe,
+          stageSize,
+          sectors,
+          selectedIndex: session.selectedIndex,
           speedCue: { kind: "fast", rate, armed: hold.armed, canDecrease: hold.step > 0, canIncrease: hold.step < lastStep },
         });
         return;
@@ -297,6 +495,10 @@ export function usePlaybackWheelGesture(
       }
       return {
         origin,
+        dialCenter,
+        wheelSize,
+        safeInsets: safe,
+        stageSize,
         sectors,
         selectedIndex: session.selectedIndex,
         adjustment: { action: adjustment.action, value, armed },
@@ -349,47 +551,62 @@ export function usePlaybackWheelGesture(
     if (!commit || !handle) return;
 
     const seek = (time: number) => {
-      if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+      if (!Number.isFinite(video.duration) || video.duration <= 0) return false;
       const target = clampGestureSeek(time, video.duration);
-      if (Math.abs(target - video.currentTime) < 0.05) return;
-      try { handle.seek(target, "mobile_wheel"); } catch { return; }
+      if (Math.abs(target - video.currentTime) < 0.05) return false;
+      try { handle.seek(target, "mobile_wheel"); } catch { return false; }
       playbackClock.publish(target);
+      return true;
     };
 
     if (adjustment) {
       if (adjustment.action === "seek" && adjustment.armed && Math.abs(adjustment.value - adjustment.initial) >= 0.05) {
-        seek(adjustment.value);
-        feedback(session, "medium");
+        if (seek(adjustment.value)) feedback(session, "medium");
       }
-      current.current = null;
-      setDisplay(null);
       return;
     }
 
     const action = point && selectedSector(session, point)?.action;
     if (!action) return;
-    feedback(session, "medium");
 
     switch (action) {
       case "volumeUp":
       case "volumeDown": {
         const volume = video.muted ? 0 : video.volume;
         const next = clampVolume(volume + (action === "volumeUp" ? 0.05 : -0.05));
-        if (next !== volume) config.setVolume(next);
+        if (next !== volume) {
+          feedback(session, "medium");
+          config.setVolume(next);
+        }
         break;
       }
-      case "seekBack": seek(video.currentTime - TAP_JUMP_SECS); break;
-      case "seekForward": seek(video.currentTime + TAP_JUMP_SECS); break;
-      case "replay": seek(0); break;
+      case "seekBack":
+        if (seek(video.currentTime - TAP_JUMP_SECS)) feedback(session, "medium");
+        break;
+      case "seekForward":
+        if (seek(video.currentTime + TAP_JUMP_SECS)) feedback(session, "medium");
+        break;
+      case "replay":
+        if (seek(0)) feedback(session, "medium");
+        break;
       case "rateDown":
       case "rateUp": {
         const next = action === "rateUp"
           ? RATE_STEPS.find(rate => rate > effectiveRate)
           : RATE_STEPS_DESCENDING.find(rate => rate < effectiveRate);
-        if (next !== undefined) config.setRate(next);
+        if (next !== undefined) {
+          feedback(session, "medium");
+          config.setRate(next);
+        }
         break;
       }
-      default: config.shortcuts[action]?.();
+      default: {
+        const shortcut = config.shortcuts[action];
+        if (shortcut) {
+          feedback(session, "medium");
+          shortcut();
+        }
+      }
     }
   };
 

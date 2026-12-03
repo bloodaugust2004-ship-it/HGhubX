@@ -92,8 +92,12 @@
 .playback-wheel-sector[data-selected="true"] {
   fill: var(--p-primary);
   stroke: var(--p-primary);
-  fill-opacity: max(calc(0.48 * var(--wheel-glass-opacity, 1)), 0.16);
-  stroke-opacity: max(var(--wheel-glass-opacity, 1), 0.45);
+  fill-opacity: max(calc(0.95 * var(--wheel-glass-opacity, 1)), 0.84);
+  stroke-opacity: max(var(--wheel-glass-opacity, 1), 0.9);
+}
+
+.theme-light .playback-wheel-dial-surface:not([data-high-transparency="true"]) .playback-wheel-sector:not([data-selected="true"]) {
+  fill-opacity: max(calc(0.9 * var(--wheel-glass-opacity, 1)), 0.42);
 }
 
 .playback-wheel-sector[data-editable="true"] {
@@ -111,7 +115,7 @@
 }
 
 .playback-wheel-zone-arc[data-selected="true"] {
-  stroke: #ffffff;
+  stroke: var(--p-accent);
   opacity: .96;
 }
 
@@ -122,10 +126,18 @@
   pointer-events: none;
 }
 
+.playback-wheel-pointer-ray {
+  stroke: var(--p-accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: .88;
+  pointer-events: none;
+}
+
 .playback-wheel-pointer {
-  fill: var(--p-primary);
-  stroke: #ffffff;
-  stroke-width: 1.2;
+  fill: var(--p-accent);
+  stroke: var(--p-on-primary, #191919);
+  stroke-width: 1.4;
   pointer-events: none;
 }
 
@@ -152,18 +164,19 @@
 .theme-light .playback-wheel-slot,
 .theme-light .playback-wheel-center {
   --wheel-label-ink: var(--p-on);
-  --wheel-label-shadow: rgba(255, 255, 255, .76);
+  --wheel-label-shadow: rgba(255, 255, 255, .92);
 }
 
 .playback-wheel-slot[data-selected="true"] {
-  --wheel-label-ink: var(--p-on-primary, #fff);
-  --wheel-label-shadow: rgba(255, 255, 255, .68);
-  color: var(--p-on-primary, #ffffff);
+  --wheel-label-ink: var(--p-on-primary, #191919);
+  --wheel-label-shadow: transparent;
+  color: var(--p-on-primary, #191919);
   transform: translate(-50%, -50%) scale(1.12);
 }
 
 .theme-light .playback-wheel-slot[data-selected="true"] {
-  --wheel-label-shadow: rgba(0, 0, 0, .86);
+  --wheel-label-ink: var(--p-on-primary, #fff);
+  --wheel-label-shadow: transparent;
 }
 
 .playback-wheel-slot-label,
@@ -180,13 +193,18 @@
 }
 
 .playback-wheel-slot-label {
-  max-width: min(74px, calc(var(--wheel-size) * .28));
+  max-width: min(60px, calc(var(--wheel-size) * .23));
+  padding-inline: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   /* 先按原宽度裁切字形，再加柔影，避免影子被裁成硬边。 */
   text-shadow: none;
   filter: drop-shadow(0 1px 1.25px var(--wheel-label-shadow));
+}
+
+.playback-wheel-slot[data-selected="true"] .playback-wheel-slot-label {
+  filter: none;
 }
 
 .playback-wheel-center {
@@ -244,19 +262,23 @@
   font-weight: 800;
 }
 
-/* Floating indicator pill positioned cleanly above the finger/origin */
+/* Floating indicator pill positioned cleanly away from finger, notch, and top chrome */
 .playback-wheel-adjustment {
   position: absolute;
-  top: clamp(calc(36px + var(--wheel-safe-top)), calc(var(--wheel-y) - var(--wheel-half) - 22px), calc(100% - 40px - var(--wheel-safe-bottom)));
-  left: clamp(120px, var(--wheel-x), calc(100% - 120px));
+  top: var(--wheel-pill-y, clamp(calc(32px + var(--wheel-safe-top)), calc(var(--wheel-y) - var(--wheel-half) - 22px), calc(100% - 36px - var(--wheel-safe-bottom))));
+  left: var(--wheel-pill-x, clamp(calc(var(--wheel-safe-left) + 96px), var(--wheel-x), calc(100% - var(--wheel-safe-right) - 96px)));
   transform: translate(-50%, -50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  max-width: calc(100% - var(--wheel-safe-left) - var(--wheel-safe-right) - 24px);
   min-height: 40px;
   padding: 8px 18px;
   border-radius: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   isolation: isolate;
   font-size: 15px;
   font-weight: 800;
@@ -278,6 +300,47 @@
   color: rgba(255, 255, 255, 0.85);
   margin-left: 2px;
   font-weight: 600;
+}
+
+/* Android WebView (Skia/Viz) flickers or drops tiles when backdrop-filter reads back
+   live hardware <video> surfaces inside scroll-snap containers (#240). */
+.plat-android .player-root .playback-wheel-dial-surface::before,
+.plat-android .player-root .playback-wheel-adjustment {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.plat-android .player-root .playback-wheel-dial-surface::before {
+  background: rgba(24, 24, 29, 0.88);
+}
+
+.theme-light .plat-android .player-root .playback-wheel-dial-surface::before {
+  background: rgba(247, 246, 241, 0.92);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .playback-wheel-overlay,
+  .playback-wheel-dial-surface {
+    --wheel-glass-opacity: 1 !important;
+  }
+  .playback-wheel-dial-surface::before,
+  .plat-android .player-root .playback-wheel-dial-surface::before,
+  .theme-light .plat-android .player-root .playback-wheel-dial-surface::before {
+    background: var(--ios-glass-solid, #1e1e22);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .playback-wheel-adjustment,
+  .plat-android .player-root .playback-wheel-adjustment {
+    background: #0c0c10;
+    border-color: rgba(255, 255, 255, 0.52);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .playback-wheel-sector {
+    fill-opacity: 0.96;
+    stroke-opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
