@@ -162,6 +162,7 @@ export default function Feed({
     setControlsLocked(true);
     toast(tr("已锁定屏幕"), "info", "playback-hint");
   };
+  const notifyLocked = useCallback(() => toast(tr("轻触即可解锁"), "info", "playback-hint"), [toast]);
   const togglePlayback = useCallback(() => {
     if (capabilities.playback.hls || capabilities.playback.mp4) videoRef.current?.toggle();
   }, [capabilities.playback.hls, capabilities.playback.mp4]);
@@ -749,8 +750,7 @@ export default function Feed({
       )}
       <TagBlockMenu open={active && tagMenu} tags={meta.tags} initialSelected={tagSelection} onClose={() => setTagMenu(false)} onSettings={openPreferences} />
       {!isDesktop && <MobileHoldGuide open={showHoldGuide} onClose={holdGuide.dismiss} bottomInset={bottomInset} />}
-      {controlsLocked && <PlaybackLock active={active} rotated={rotated} immersive={!isDesktop && fs && !rotated} hideUnlockUntilTapped={!isDesktop}
-        onBlocked={() => toast(tr("轻触即可解锁"), "info", "playback-hint")}
+      {controlsLocked && <PlaybackLock active={active} rotated={rotated} immersive={!isDesktop && fs && !rotated} hideUnlockUntilTapped={!isDesktop} onBlocked={notifyLocked}
         onUnlock={() => {
           setControlsLocked(false);
           setClean(false);
