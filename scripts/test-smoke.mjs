@@ -23,6 +23,7 @@ const tests = [
   ["home-controls", "tests/test-home-controls.mjs"],
   ["playback-lock", "scripts/test-playback-lock.mjs"],
   ["mobile-orientation", "scripts/test-mobile-orientation.mjs"],
+  ["duo-layout", "scripts/test-duo-layout.mjs"],
   ["comments-autoload", "scripts/test-comments-autoload.mjs"],
   ["rank-swipe", "scripts/test-rank-swipe.mjs"],
   ["search-tab-swipe", "scripts/test-search-tab-swipe.mjs"],

@@ -2,7 +2,7 @@
 use std::ffi::c_void;
 
 use objc2::{msg_send, rc::Retained};
-use objc2_ui_kit::{UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIView};
+use objc2_ui_kit::{UICoordinateSpace, UIScreen, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIView};
 use objc2_web_kit::WKWebViewConfiguration;
 use tauri::Manager;
 
@@ -126,12 +126,14 @@ pub(crate) fn apply(webview: &tauri::Webview, nudge_frame: bool) {
 
             // Push live window geometry, asymmetric safe-area insets, and (on iOS 27+)
             // UITraitCollection.verticalBarEdge to JS for experimental iPhone Duo layout.
-            let wf = win.frame();
+            let mut wf = win.frame();
             let safe = win.safeAreaInsets();
             let mut screen_bounds = wf;
-            let screen: Option<Retained<objc2::runtime::AnyObject>> = msg_send![&**win, screen];
+            let screen: Option<Retained<UIScreen>> = msg_send![&**win, screen];
             if let Some(screen) = screen {
-                screen_bounds = msg_send![&*screen, bounds];
+                screen_bounds = screen.bounds();
+                let screen_space = screen.coordinateSpace();
+                wf = win.convertRect_toCoordinateSpace(win.bounds(), &screen_space);
             }
             let tc: Option<Retained<objc2::runtime::AnyObject>> = msg_send![view, traitCollection];
             let bar_edge = if let Some(tc) = tc {
