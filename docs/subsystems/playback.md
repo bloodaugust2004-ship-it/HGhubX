@@ -200,6 +200,7 @@
 pnpm build
 pnpm test:playback --scenarios seek,legacy,lifecycle,gesture,proxy,portrait-fit,ios-native,recovery,review,tv
 pnpm test:playback --scenarios fullscreen-identity
+node scripts/test-playback-wheel.mjs
 node scripts/test-ios-native-media.mjs
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
