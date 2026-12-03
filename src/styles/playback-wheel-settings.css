@@ -63,3 +63,13 @@
 .ios-wheel-settings-orientation {
   padding: 0 4px;
 }
+.ios-wheel-settings-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 0;
+}
+.ios-wheel-settings-orientation .ios-wheel-settings-link + .ios-segmented {
+  margin-top: 8px;
+}

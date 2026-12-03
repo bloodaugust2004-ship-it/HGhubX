@@ -131,6 +131,8 @@ type Persist = GuestData & {
   holdSlowEnabled: boolean;
   playbackWheel: WheelSlot[];
   playbackWheelLandscape: WheelSlot[];
+  /** 横竖屏轮盘是否拆开分别设置；默认联动（横屏跟随竖屏）。 */
+  playbackWheelSplit: boolean;
   playbackWheelTransparency: number;
   playbackWheelHaptics: PlaybackWheelHaptics;
   /** Android mobile Feed controls hidden from the on-screen chrome. */
@@ -145,7 +147,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, playbackWheelLandscape: DEFAULT_WHEEL_SLOTS, hiddenPlaybackButtons: [], oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, playbackWheelLandscape: DEFAULT_WHEEL_SLOTS, playbackWheelSplit: false, hiddenPlaybackButtons: [], oledGuard: false,
   playbackWheelTransparency: DEFAULT_WHEEL_TRANSPARENCY, playbackWheelHaptics: "app",
 };
 
@@ -225,13 +227,16 @@ function loadPersist(): Persist {
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const playbackWheel = normalizePlaybackWheel(p.playbackWheel);
-    const playbackWheelLandscape = normalizePlaybackWheel(p.playbackWheelLandscape ?? p.playbackWheel);
+    const playbackWheelSplit = p.playbackWheelSplit === true;
+    const playbackWheelLandscape = playbackWheelSplit
+      ? normalizePlaybackWheel(p.playbackWheelLandscape ?? p.playbackWheel)
+      : playbackWheel;
     const playbackWheelTransparency = normalizeWheelTransparency(p.playbackWheelTransparency);
     const playbackWheelHaptics = normalizeWheelHaptics(p.playbackWheelHaptics);
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
     const oledGuard = p.oledGuard === true;
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
-    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, playbackWheelLandscape, playbackWheelTransparency, playbackWheelHaptics, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
+    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, playbackWheelLandscape, playbackWheelSplit, playbackWheelTransparency, playbackWheelHaptics, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
   } catch {
     return DEFAULTS;
   }
@@ -323,6 +328,7 @@ type Store = {
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   playbackWheel: WheelSlot[]; setPlaybackWheel: (slots: WheelSlot[]) => void;
   playbackWheelLandscape: WheelSlot[]; setPlaybackWheelLandscape: (slots: WheelSlot[]) => void;
+  playbackWheelSplit: boolean; setPlaybackWheelSplit: (split: boolean) => void;
   playbackWheelTransparency: number; setPlaybackWheelTransparency: (value: number) => void;
   playbackWheelHaptics: PlaybackWheelHaptics; setPlaybackWheelHaptics: (value: PlaybackWheelHaptics) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
@@ -933,11 +939,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const setPlaybackWheel = useCallback((slots: WheelSlot[]) => {
     const playbackWheel = normalizePlaybackWheel(slots);
-    setP((s) => ({ ...s, playbackWheel }));
+    // 联动时横屏跟随竖屏，保证两个方向默认且始终一致。
+    setP((s) => s.playbackWheelSplit ? { ...s, playbackWheel } : { ...s, playbackWheel, playbackWheelLandscape: playbackWheel });
   }, []);
   const setPlaybackWheelLandscape = useCallback((slots: WheelSlot[]) => {
     const playbackWheelLandscape = normalizePlaybackWheel(slots);
-    setP((s) => ({ ...s, playbackWheelLandscape }));
+    setP((s) => s.playbackWheelSplit ? { ...s, playbackWheelLandscape } : { ...s, playbackWheel: playbackWheelLandscape, playbackWheelLandscape });
+  }, []);
+  const setPlaybackWheelSplit = useCallback((split: boolean) => {
+    setP((s) => {
+      if (split === s.playbackWheelSplit) return s;
+      // 拆开时以竖屏为起点复制一份横屏；合并时横屏回到竖屏。
+      return split
+        ? { ...s, playbackWheelSplit: true, playbackWheelLandscape: s.playbackWheel }
+        : { ...s, playbackWheelSplit: false, playbackWheelLandscape: s.playbackWheel };
+    });
   }, []);
   const setPlaybackWheelTransparency = useCallback((value: number) => {
     const playbackWheelTransparency = normalizeWheelTransparency(value);
@@ -989,6 +1005,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     playbackWheel: p.playbackWheel, setPlaybackWheel,
     playbackWheelLandscape: p.playbackWheelLandscape, setPlaybackWheelLandscape,
+    playbackWheelSplit: p.playbackWheelSplit, setPlaybackWheelSplit,
     playbackWheelTransparency: p.playbackWheelTransparency, setPlaybackWheelTransparency,
     playbackWheelHaptics: p.playbackWheelHaptics, setPlaybackWheelHaptics,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
@@ -1004,7 +1021,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     get toasts() { return toastList; }, toast, lineEpoch,
     sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState,
   }), [theme, themePreference, setTheme, tab, setTab, stack, push, openRootPage, pop, user, loginOpen, logout,
-    p, account, setIdleControlsTransparency, setPlaybackWheelTransparency, setPlaybackWheelHaptics,
+    p, account, setIdleControlsTransparency, setPlaybackWheelTransparency, setPlaybackWheelHaptics, setPlaybackWheelSplit,
     setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setBalanceVolume, setFsIdleSecs, setStartupTab, setAmbientGlow, setEnhanceMode, setEnhanceStrength, setSkipIntroSecs, setSkipOutroSecs, setHoldSlowEnabled, setPlaybackWheel, setHiddenPlaybackButtons, setOledGuard, srTestScale, srTestDetailGain, srTestPortraitContrast, srTestDeblock, srTestGrain, srTestFaceMask, setVolume, addSearch, removeSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
     toast, lineEpoch, sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState, theater, setTheater, fs, setFs, clean, setClean, locked, setLocked]);
 

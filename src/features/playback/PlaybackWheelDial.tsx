@@ -3,7 +3,7 @@ import { tr } from "../../shared/i18n";
 import { WHEEL_ACTIONS, type WheelAction, type WheelSector } from "../../shared/model/playbackWheel";
 import {
   IBack, IBoltF, IChevR, IClock, IClose, IComment, IExpand, IEyeOff, IHeart, IList,
-  ILockF, INext, IPlayF, IRefresh, ISettings, IStar, IVertSwap, IVol, IVolMute,
+  ILockF, IRefresh, ISettings, IStar, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import "../../styles/playback-wheel.css";
 
@@ -11,18 +11,14 @@ const ACTION_ICONS = {
   volume: IVol,
   seek: IClock,
   rate: IBoltF,
-  episode: IList,
   volumeUp: IVol,
   volumeDown: IVol,
   seekBack: IBack,
   seekForward: IChevR,
   rateDown: IBoltF,
   rateUp: IBoltF,
-  episodePrev: INext,
-  episodeNext: INext,
   episodePicker: IList,
   swipeEpisode: IVertSwap,
-  playPause: IPlayF,
   mute: IVolMute,
   like: IHeart,
   favorite: IStar,
@@ -38,7 +34,7 @@ const STEP_MARKS: Partial<Record<WheelAction, string>> = {
   volumeUp: "+", volumeDown: "−", rateUp: "+", rateDown: "−",
 };
 
-const CONTINUOUS_ACTIONS: ReadonlySet<WheelAction> = new Set(["volume", "seek", "rate", "episode"]);
+const CONTINUOUS_ACTIONS: ReadonlySet<WheelAction> = new Set(["volume", "seek", "rate"]);
 export const WHEEL_DIAL_VIEWBOX = 240;
 const CENTER = WHEEL_DIAL_VIEWBOX / 2;
 export const WHEEL_INNER_RADIUS = 41;
@@ -87,10 +83,7 @@ export function wheelActionLabel(action: WheelAction) {
 export function PlaybackWheelGlyph({ action, size }: { action: WheelAction; size: number }) {
   const Icon = ACTION_ICONS[action];
   return (
-    <span
-      className={action === "episodePrev" ? "playback-wheel-glyph playback-wheel-glyph--reverse" : "playback-wheel-glyph"}
-      aria-hidden="true"
-    >
+    <span className="playback-wheel-glyph" aria-hidden="true">
       <Icon size={size} />
       {STEP_MARKS[action] && <span className="playback-wheel-step">{STEP_MARKS[action]}</span>}
     </span>

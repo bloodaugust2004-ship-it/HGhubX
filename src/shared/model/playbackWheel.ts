@@ -17,19 +17,15 @@ export const WHEEL_ACTIONS = [
   { id: "rate", label: N_("倍速区"), group: speed },
   { id: "rateDown", label: N_("降低倍速"), group: speed },
   { id: "rateUp", label: N_("提高倍速"), group: speed },
-  { id: "episode", label: N_("切集区"), group: episodes },
-  { id: "episodePrev", label: N_("上一集"), group: episodes },
-  { id: "episodeNext", label: N_("下一集"), group: episodes },
   { id: "episodePicker", label: N_("打开选集"), group: episodes },
   { id: "swipeEpisode", label: N_("上下划切集"), group: episodes },
-  { id: "playPause", label: N_("播放／暂停"), group: playback },
-  { id: "mute", label: N_("静音／恢复"), group: playback },
+  { id: "mute", label: N_("静音"), group: playback },
   { id: "like", label: N_("点赞"), group: playback },
   { id: "favorite", label: N_("收藏"), group: playback },
   { id: "comments", label: N_("评论"), group: playback },
   { id: "lockControls", label: N_("锁定屏幕"), group: playback },
-  { id: "fullscreen", label: N_("全屏／退出全屏"), group: playback },
-  { id: "clean", label: N_("清屏／恢复控件"), group: playback },
+  { id: "fullscreen", label: N_("全屏"), group: playback },
+  { id: "clean", label: N_("清屏"), group: playback },
   { id: "settings", label: N_("播放设置"), group: playback },
 ] as const;
 
@@ -39,8 +35,9 @@ export type WheelSlot = { action: WheelAction | null; weight: number; boundary?:
 /** Clockwise degrees with 0 at the top. angle is the sector width. */
 export type WheelSector = { index: number; action: WheelAction; start: number; end: number; angle: number };
 
+/* 倍速区固定在 315°（左上）锚点，与长按手势的默认调速方向一致。 */
 export const DEFAULT_WHEEL_SLOTS: WheelSlot[] = (
-  ["volume", "favorite", "seek", "lockControls", "mute", "playPause", "episode", "rate"] satisfies WheelAction[]
+  ["volume", "favorite", "seek", "lockControls", "mute", "clean", null, "rate"] satisfies (WheelAction | null)[]
 ).map(action => ({ action, weight: 1 }));
 
 /** Feed buttons that can be kept on the screen, moved to the wheel, or both. */
@@ -53,7 +50,6 @@ export const PLAYBACK_BUTTONS = [
   { id: "swipeEpisode", label: N_("上下划切集") },
   { id: "fullscreen", label: N_("全屏") },
   { id: "rate", label: N_("倍速") },
-  { id: "playPause", label: N_("播放／暂停") },
   { id: "settings", label: N_("更多") },
   { id: "lockControls", label: N_("锁定屏幕") },
 ] as const satisfies ReadonlyArray<{ id: WheelAction; label: string }>;
@@ -66,6 +62,8 @@ export const MAX_WHEEL_SECTOR_ANGLE = 180;
 // sector width, even when both neighbors are directly adjacent slots.
 const ANCHOR_CLEARANCE = MIN_WHEEL_SECTOR_ANGLE / 2;
 const actionIds = new Set<string>(WHEEL_ACTIONS.map(({ id }) => id));
+/* 已下架的轮盘动作：旧配置里出现时按留空处理，不再渲染。 */
+const RETIRED_ACTIONS = new Set<string>(["episode", "episodePrev", "episodeNext", "playPause"]);
 
 export const wheelSlotAngle = (index: number): number => index * 45;
 function wrapAngle(angle: number): number {
@@ -94,7 +92,9 @@ export function normalizePlaybackWheel(value: unknown): WheelSlot[] {
     if (!saved || typeof saved !== "object") return { ...fallback };
     const { action: savedAction, weight, boundary: rawBoundary } = saved as { action?: unknown; weight?: unknown; boundary?: unknown };
     const action = savedAction === "holdRate" ? "rate" : savedAction;
-    if (action === "lockRate" || action === "unlockRate" || action === "pip") return { action: null, weight: validWeight(weight) };
+    if (typeof action === "string" && (RETIRED_ACTIONS.has(action) || action === "lockRate" || action === "unlockRate" || action === "pip")) {
+      return { action: null, weight: validWeight(weight) };
+    }
     if (action !== null && (typeof action !== "string" || !actionIds.has(action))) return { ...fallback };
     const boundary = action === null ? undefined : normalizeWheelBoundary(rawBoundary);
     return { action: action as WheelAction | null, weight: validWeight(weight), ...(boundary ? { boundary } : {}) };

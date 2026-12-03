@@ -13,6 +13,7 @@ function Probe() {
     muteOnStartup: store.muteOnStartup, swipeEp: store.swipeEp,
     preferHevc: store.preferHevc, balanceVolume: store.balanceVolume, fsIdleSecs: store.fsIdleSecs, idleControlsTransparency: store.idleControlsTransparency, startupTab: store.startupTab, ambientGlow: store.ambientGlow, enhanceMode: store.enhanceMode, enhanceStrength: store.enhanceStrength, skipIntroSecs: store.skipIntroSecs, skipOutroSecs: store.skipOutroSecs, holdSlowEnabled: store.holdSlowEnabled, oledGuard: store.oledGuard, theme: store.theme,
     playbackWheel: store.playbackWheel, playbackWheelLandscape: store.playbackWheelLandscape, hiddenPlaybackButtons: store.hiddenPlaybackButtons,
+    playbackWheelSplit: store.playbackWheelSplit,
     playbackWheelTransparency: store.playbackWheelTransparency, playbackWheelHaptics: store.playbackWheelHaptics,
   })}</pre>;
 }

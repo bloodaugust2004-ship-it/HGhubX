@@ -1,6 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
 import { fmtTime } from "../../shared/api/api";
-import { tr } from "../../shared/i18n";
 import { wheelSectorAt, wheelSectors, type WheelAction, type WheelSector, type WheelSlot } from "../../shared/model/playbackWheel";
 import type { PlaybackWheelHaptics } from "../../shared/model/playbackWheelPreferences";
 import type { PlaybackClock, VideoHandle } from "../playback";
@@ -12,9 +11,6 @@ export type WheelPlaybackOptions = {
   haptics: PlaybackWheelHaptics;
   setVolume: (volume: number) => void;
   setRate: (rate: number) => void;
-  episode: number;
-  episodes: readonly { ep_num: number }[];
-  pickEpisode: (episode: number) => void;
   shortcuts: Partial<Record<WheelAction, () => void>>;
 };
 
@@ -49,20 +45,10 @@ type RateAdjustment = {
   lockAttempted: boolean;
 };
 
-type EpisodeAdjustment = {
-  action: "episode";
-  value: number;
-  initial: number;
-  latchPoint: HoldPoint;
-  anchorPoint: HoldPoint;
-  armed: boolean;
-};
-
 type Adjustment =
   | VolumeAdjustment
   | SeekAdjustment
-  | RateAdjustment
-  | EpisodeAdjustment;
+  | RateAdjustment;
 
 type Session = {
   origin: HoldPoint;
@@ -90,7 +76,7 @@ const DEADZONE_PIXELS = 18;
 const WHEEL_HAPTIC_INTERVAL_MS = 45;
 const RATE_STEPS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const RATE_STEPS_DESCENDING = [...RATE_STEPS].reverse();
-const CONTINUOUS_ACTIONS = new Set<WheelAction>(["volume", "seek", "rate", "episode"]);
+const CONTINUOUS_ACTIONS = new Set<WheelAction>(["volume", "seek", "rate"]);
 
 const clampVolume = (volume: number) => Math.max(0, Math.min(1, volume));
 
@@ -108,11 +94,6 @@ function selectedSector(session: Session, point: HoldPoint) {
   return Math.hypot(dx, dy) >= SELECT_DISTANCE
     ? wheelSectorAt(session.sectors, Math.atan2(dx, -dy) * 180 / Math.PI)
     : undefined;
-}
-
-function adjacentEpisode(options: WheelPlaybackOptions, direction: number) {
-  const index = options.episodes.findIndex(episode => episode.ep_num === options.episode);
-  return index < 0 ? options.episode : options.episodes[index + direction]?.ep_num ?? options.episode;
 }
 
 export function usePlaybackWheelGesture(
@@ -202,18 +183,6 @@ export function usePlaybackWheelGesture(
               };
             }
             break;
-          case "episode":
-            if (config.episodes.length > 1) {
-              session.adjustment = {
-                action: "episode",
-                value: config.episode,
-                initial: config.episode,
-                latchPoint: point,
-                anchorPoint: point,
-                armed: false,
-              };
-            }
-            break;
           case "rate": {
             const rates = [...new Set([...RATE_STEPS, effectiveRate])].sort((a, b) => a - b);
             const step = rates.indexOf(effectiveRate);
@@ -296,27 +265,6 @@ export function usePlaybackWheelGesture(
           }
         }
         value = fmtTime(adjustment.value);
-        break;
-      }
-      case "episode": {
-        if (!adjustment.armed) {
-          const moveDist = Math.abs(point.x - adjustment.latchPoint.x);
-          if (moveDist >= DEADZONE_PIXELS) {
-            adjustment.armed = true;
-            adjustment.anchorPoint = point;
-            feedback(session, "tick");
-          }
-        }
-        armed = adjustment.armed;
-        if (adjustment.armed) {
-          const offset = point.x - adjustment.anchorPoint.x;
-          const next = Math.abs(offset) >= 28 ? adjacentEpisode(config, Math.sign(offset)) : adjustment.initial;
-          if (next !== adjustment.value) {
-            feedback(session, "tick");
-            adjustment.value = next;
-          }
-        }
-        value = tr("第 {0}集{1}", adjustment.value, "");
         break;
       }
       case "rate": {
@@ -413,10 +361,6 @@ export function usePlaybackWheelGesture(
         seek(adjustment.value);
         feedback(session, "medium");
       }
-      if (adjustment.action === "episode" && adjustment.armed && adjustment.value !== config.episode) {
-        config.pickEpisode(adjustment.value);
-        feedback(session, "medium");
-      }
       current.current = null;
       setDisplay(null);
       return;
@@ -443,12 +387,6 @@ export function usePlaybackWheelGesture(
           ? RATE_STEPS.find(rate => rate > effectiveRate)
           : RATE_STEPS_DESCENDING.find(rate => rate < effectiveRate);
         if (next !== undefined) config.setRate(next);
-        break;
-      }
-      case "episodePrev":
-      case "episodeNext": {
-        const target = adjacentEpisode(config, action === "episodePrev" ? -1 : 1);
-        if (target !== config.episode) config.pickEpisode(target);
         break;
       }
       default: config.shortcuts[action]?.();

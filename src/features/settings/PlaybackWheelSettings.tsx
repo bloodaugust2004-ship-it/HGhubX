@@ -10,6 +10,7 @@ import { useStore } from "../../shared/model/store";
 import { IBoltF, IChevR, IClose } from "../../shared/ui/icons";
 import { Button, Input, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Sheet } from "../../shared/ui/ios/overlays";
+import { Toggle } from "../../shared/ui/ui";
 import PlaybackWheelDial, {
   WHEEL_DIAL_VIEWBOX, WHEEL_MID_RADIUS, WHEEL_OUTER_RADIUS, wheelDialPoint,
 } from "../playback/PlaybackWheelDial";
@@ -109,6 +110,7 @@ export default function PlaybackWheelSettings() {
   const {
     playbackWheel, setPlaybackWheel,
     playbackWheelLandscape, setPlaybackWheelLandscape,
+    playbackWheelSplit, setPlaybackWheelSplit,
     playbackWheelTransparency, setPlaybackWheelTransparency,
     playbackWheelHaptics, setPlaybackWheelHaptics,
   } = useStore();
@@ -116,6 +118,7 @@ export default function PlaybackWheelSettings() {
   const [orientation, setOrientation] = useState<"portrait" | "landscape">("portrait");
   const [draftPortrait, setDraftPortrait] = useState(playbackWheel);
   const [draftLandscape, setDraftLandscape] = useState(playbackWheelLandscape);
+  const [split, setSplit] = useState(playbackWheelSplit);
   const [transparency, setTransparency] = useState(playbackWheelTransparency);
   const [haptics, setHaptics] = useState(playbackWheelHaptics);
   const [index, setIndex] = useState(0);
@@ -125,12 +128,18 @@ export default function PlaybackWheelSettings() {
   // to localStorage. Closing the sheet no longer discards an unsaved draft.
   useEffect(() => { setPlaybackWheel(draftPortrait); }, [draftPortrait, setPlaybackWheel]);
   useEffect(() => { setPlaybackWheelLandscape(draftLandscape); }, [draftLandscape, setPlaybackWheelLandscape]);
+  useEffect(() => { setPlaybackWheelSplit(split); }, [split, setPlaybackWheelSplit]);
   useEffect(() => { setPlaybackWheelTransparency(transparency); }, [setPlaybackWheelTransparency, transparency]);
   useEffect(() => { setPlaybackWheelHaptics(haptics); }, [haptics, setPlaybackWheelHaptics]);
 
-  const draft = orientation === "portrait" ? draftPortrait : draftLandscape;
+  // 联动时方向选择器隐藏，编辑统一落在竖屏草稿上。
+  const draft = !split || orientation === "portrait" ? draftPortrait : draftLandscape;
   const setDraft = (updater: WheelSlot[] | ((previous: WheelSlot[]) => WheelSlot[])) => {
-    if (orientation === "portrait") {
+    // 联动时两个方向共用同一份草稿，编辑任意方向都同步到另一方。
+    if (!split) {
+      setDraftPortrait(typeof updater === "function" ? updater : () => updater);
+      setDraftLandscape(typeof updater === "function" ? updater : () => updater);
+    } else if (orientation === "portrait") {
       setDraftPortrait(typeof updater === "function" ? updater : () => updater);
     } else {
       setDraftLandscape(typeof updater === "function" ? updater : () => updater);
@@ -138,7 +147,6 @@ export default function PlaybackWheelSettings() {
   };
 
   const rangeId = useId();
-  const orientationId = useId();
   const transparencyId = useId();
   const hapticsId = useId();
   const title = tr("播放轮盘");
@@ -158,6 +166,7 @@ export default function PlaybackWheelSettings() {
     <Button className="ios-settings-row text-left pressable" aria-haspopup="dialog" aria-expanded={open} onClick={() => {
       setDraftPortrait(playbackWheel);
       setDraftLandscape(playbackWheelLandscape);
+      setSplit(playbackWheelSplit);
       setTransparency(playbackWheelTransparency);
       setHaptics(playbackWheelHaptics);
       setIndex(0);
@@ -175,16 +184,25 @@ export default function PlaybackWheelSettings() {
           <Button className="ios-icon-button" aria-label={tr("关闭")} onClick={close}><IClose size={18} /></Button>
         </header>
 
-        {/* 竖屏与横屏独立切换 */}
+        {/* 默认横竖屏联动；拆开后才分别编辑两个方向 */}
         <div className="ios-wheel-settings-orientation">
-          <SegmentedControl aria-label={tr("屏幕方向")} activeIndex={orientation === "portrait" ? 0 : 1}>
+          <div className="ios-wheel-settings-link">
+            <span className="flex-1 text-[14px] text-on">{tr("横竖屏分开设置")}</span>
+            <Toggle on={split} label={tr("横竖屏分开设置")} onChange={value => {
+              setSplit(value);
+              // 拆开或合并都以当前竖屏草稿为横屏起点，保证切换瞬间两屏一致。
+              setDraftLandscape(draftPortrait);
+              setIndex(0);
+            }} />
+          </div>
+          {split && <SegmentedControl aria-label={tr("屏幕方向")} activeIndex={orientation === "portrait" ? 0 : 1}>
             <Button type="button" aria-pressed={orientation === "portrait"} onClick={() => { setOrientation("portrait"); setIndex(0); }}>
               {tr("竖屏配置")}
             </Button>
             <Button type="button" aria-pressed={orientation === "landscape"} onClick={() => { setOrientation("landscape"); setIndex(0); }}>
               {tr("横屏配置")}
             </Button>
-          </SegmentedControl>
+          </SegmentedControl>}
         </div>
 
         <div className="ios-wheel-settings-editor">

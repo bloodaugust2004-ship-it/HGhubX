@@ -15,10 +15,11 @@ const state = {
   searchHist: ["保留搜索记录"], volume: 0.42, muted: false,
   muteOnStartup: false, swipeEp: false, preferHevc: true,
 };
-// Migration fills the fields omitted by the old seed.
-const playbackWheel = ["volume", "favorite", "seek", "lockControls", "mute", "playPause", "episode", "rate"]
+// Migration fills the fields omitted by the old seed. 倍速区固定在左上锚点；
+// 已下架的切集区/播放暂停在旧配置里按留空迁移。
+const playbackWheel = ["volume", "favorite", "seek", "lockControls", "mute", "clean", null, "rate"]
   .map(action => ({ action, weight: 1 }));
-const migrated = { ...state, balanceVolume: false, fsIdleSecs: 3, idleControlsTransparency: 60, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard", skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, oledGuard: false, playbackWheel, playbackWheelLandscape: playbackWheel, hiddenPlaybackButtons: [], playbackWheelTransparency: 70, playbackWheelHaptics: "app" };
+const migrated = { ...state, balanceVolume: false, fsIdleSecs: 3, idleControlsTransparency: 60, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard", skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, oledGuard: false, playbackWheel, playbackWheelLandscape: playbackWheel, playbackWheelSplit: false, hiddenPlaybackButtons: [], playbackWheelTransparency: 70, playbackWheelHaptics: "app" };
 const oldData = {
   hghub_app_v1: JSON.stringify(state), hghub_swipe_ep_v2: "1", hghub_theme: "light",
 };
@@ -101,7 +102,7 @@ try {
     console.log("PASS: legacy data, swipe opt-out, adaptive and explicit appearance survive migration and restart");
   }
   {
-    const newer = { ...migrated, favs: [99], history: [],
+    const newer = { ...migrated, favs: [99], history: [], playbackWheelSplit: true,
       playbackWheel: playbackWheel.map(slot => slot.action === "rate" ? { action: "holdRate", weight: 1.25, boundary: { next: 0, end: 337.5 } } : slot),
       playbackWheelLandscape: playbackWheel.map(() => ({ action: null, weight: 1 })),
     };

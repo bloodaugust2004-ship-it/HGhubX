@@ -355,8 +355,8 @@ export default function Feed({
     episodesLength: episodes.length, go, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
     wheelOptions: !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle" ? {
       slots: vpLandscape || (fs && landscapeVideo) ? store.playbackWheelLandscape : store.playbackWheel,
-      haptics: store.playbackWheelHaptics, setVolume, setRate, episode: curEp, episodes, pickEpisode: ep => pickEp(ep), shortcuts: {
-        playPause: togglePlayback, mute: () => setMuted(value => !value), like: onLike, favorite: onFav,
+      haptics: store.playbackWheelHaptics, setVolume, setRate, shortcuts: {
+        mute: () => setMuted(value => !value), like: onLike, favorite: onFav,
         comments: capabilities.detail.comments ? () => setPanel("comments") : undefined,
         swipeEpisode: kind === "video" && capabilities.detail.episodes && episodes.length > 1 ? toggleSwipeEp : undefined,
         clean: () => { setClean(!clean); if (fs) setIdle(!idle); }, fullscreen: () => fs ? exitFs() : enterFs(landscapeVideo),

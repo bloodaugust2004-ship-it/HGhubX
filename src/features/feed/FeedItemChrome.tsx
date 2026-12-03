@@ -358,7 +358,7 @@ export default function FeedItemChrome({
           </span>
         </div>
       )}
-      {isActive && !playbackDisabled && paused && !err && !scrubbing && !isHidden("playPause") && (
+      {isActive && !playbackDisabled && paused && !err && !scrubbing && (
         <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
           <Button type="button" aria-label={tr("播放")} onClick={onTogglePlay}
             className="w-[66px] h-[66px] rounded-full flex items-center justify-center backdrop-blur-md pointer-events-auto pressable"

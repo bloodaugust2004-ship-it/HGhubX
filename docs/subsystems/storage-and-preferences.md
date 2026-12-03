@@ -95,10 +95,11 @@
    与视频源支持的页面选项（「首页／搜索／分类／我的」），不另加副标题。
    `fsIdleSecs` 继续沿用原键，应用于全屏与非全屏播放控件；
    `idleControlsTransparency` 保存淡化阶段的整数透明百分比（10–90，默认 60），旧记录缺字段时取默认。
-   `playbackWheel` 和 `playbackWheelLandscape` 分别保留竖屏、横屏每个方位的动作与权重；没有横屏记录时沿用竖屏记录。
+   `playbackWheel` 和 `playbackWheelLandscape` 分别保留竖屏、横屏每个方位的动作与权重；`playbackWheelSplit`（默认 `false`）
+   决定是否拆开分别设置：联动时横屏始终跟随竖屏（读取与写入都同步），拆开后才各自独立，没有横屏记录时沿用竖屏记录。
    手调分界还存顺时针相邻方位与角度，相邻方位变化后失效的分界会重新分配。旧 `holdRate` 转为 `rate`，保留方位、权重和有效边界；
-   全部留空的布局仍然留空。轮盘独立偏好同样保存在 `hghubx_app_v1`：
-   `playbackWheelTransparency` 是 0–100 的整数百分比（默认 0）；`playbackWheelHaptics` 默认为 `app`，
+   已下架的 `episode`／`episodePrev`／`episodeNext`／`playPause` 按留空迁移；全部留空的布局仍然留空。轮盘独立偏好同样保存在 `hghubx_app_v1`：
+   `playbackWheelTransparency` 是 0–100 的整数百分比（默认 70）；`playbackWheelHaptics` 默认为 `app`，
    也可设为 `off`、`light`、`medium`、`strong`，不修改应用全局反馈偏好。
 3. 主题偏好单独存 `STORAGE_KEYS.theme`（`light`/`dark`/`system`）。启动时先应用已保存主题，
    再根据 `prefers-color-scheme` 解析 `system`；解析结果不覆盖偏好本身。写主题失败只忽略，
