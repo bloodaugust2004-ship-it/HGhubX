@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   sourceOrganization: "hghubx_source_organization_v1",
   sourceChecks: "hghubx_source_checks_v1",
   systemFont: "hghubx_system_font",
+  favoriteDetails: "hghubx_favorite_details_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
