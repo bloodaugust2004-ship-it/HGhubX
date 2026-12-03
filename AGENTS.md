@@ -31,7 +31,10 @@ make check
 - `make release-check` 同时检查标准版与 TV 版版本字段及 Android `versionCode`；发版由 CI（标准版 `v*` / TV 版 `tv-v*`）执行，不在本地发布。
 - 完整播放回归用 `pnpm test:playback`；它需要 FFmpeg 和 Chromium，属于手动诊断而非 PR smoke。
 
-CI 是验证记录。命令写了不等于已经运行；报告里必须写清命令、输入、字面结果和退出状态。
+CI 是验证记录。常规全量校验（`make check`、`pnpm test:smoke`、`make test-tv`、`cargo test` 与完整播放回归）
+默认直接推送分支并提 PR 交由 GitHub Actions 执行，不在本地耗时执行全量检查；仅在维护者明确要求
+或排查本地环境专属故障时本地执行。命令写了不等于已经运行；报告里必须写清实际运行过的命令、
+输入、字面结果和退出状态或对应的 Actions 链接。
 维护者指定的构建、测试依赖镜像（清单见 [`docs/subsystems/build-release.md`](docs/subsystems/build-release.md)）不得擅自替换，也不得新增自动换源回退。镜像请求失败时，
 记录失败步骤、原始错误、退出状态与 Actions 链接；可在同一镜像重跑，换源前须获维护者明确同意。
 
@@ -103,6 +106,10 @@ CI 是验证记录。命令写了不等于已经运行；报告里必须写清�
     CI 只是验证项，测试 CD（如 `Sync Test Branch` → `Test Preview`）应与 CI 同步并行执行，
     不为了节约 Actions 资源把测试 CD 串行卡在 CI 通过之后；若 CD 先过而 CI 未过，再按 CI 结论
     驳回或修复，以缩短验证周期。
+13. **全量 check 交由 PR 的 GitHub Actions 执行。** 常规全量校验（`make check`、`pnpm test:smoke`、
+    `make test-tv`、`cargo test` 等）直接推送分支并提 PR 由 GitHub Actions 运行，不在本地耗时
+    重跑全量检查；仅在维护者明确要求或排查环境专属故障时本地执行，报告里只写实际已运行的结果与
+    Actions 链接。
 
 ## 变更协议
 
@@ -110,7 +117,7 @@ CI 是验证记录。命令写了不等于已经运行；报告里必须写清�
 2. 先决定这是纯移动还是行为变更。纯移动只改路径/import/注册，Tauri 名称和 JSON 不变。
 3. 行为变更先加能在旧代码上失败的测试，再做最小修复；同时更新 owning subsystem 页。
 4. 回归补一行 `docs/lessons.md`，并指向实际测试或代码路径；不要编造 issue/PR 编号。
-5. 运行与改动风险匹配的命令，记录字面输出和退出状态；不把“看过代码”写成“测试通过”。
+5. 全量验证默认交由 PR 的 GitHub Actions CI 承担（不变量 13）；本地若执行了定向核验，记录字面输出和退出状态，不把“看过代码”或“已提 PR 待跑”写成“测试通过”。
 6. 一个 PR 只解决一个目标。发版、签名和 Release 由维护者/CI 执行，agent 不自行 tag 或发布。
 7. 合并到非 `main` 分支前先确认目标分支。
 

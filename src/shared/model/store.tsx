@@ -683,7 +683,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (sourceState === null) return;
     const nextId = activeSource?.id ?? null;
     if (prevSourceIdRef.current !== undefined && prevSourceIdRef.current !== nextId) {
-      setStack([]);
+      setStack((s) => {
+        const kept = s.filter((p) => p.kind === "settings");
+        return kept.length === s.length ? s : kept;
+      });
       // Run app_boot AFTER useLayoutEffect has updated guestSourceId & generation,
       // so setGuestSource cannot invalidate restoreSession when switching back to a logged-in source.
       readBootRef.current();

@@ -168,6 +168,7 @@ ad-hoc 签名都不应进入仓库或本机脚本输出。
 
 - **CI Ubuntu APT 镜像源固定为清华源**：所有在 Ubuntu 运行器上通过 `apt-get` 安装构建或测试依赖的步骤（`.github/actions/install-webkitgtk`、`.github/actions/setup-ffmpeg-chrome` 与 `.github/workflows/release.yml` 的 `harmonyos` job）统一清理 `/etc/apt/sources.list.d` 下除 `ubuntu.sources` 外的第三方源（避免预装第三方源如 `packages.microsoft.com` 403 阻断更新），并将 Ubuntu 软件源固定指向 `https://mirrors.tuna.tsinghua.edu.cn/ubuntu/`，不添加自动换源回退；仅修改临时 CI 运行器的软件源，不影响客户端线路或本机配置。镜像请求失败时记录失败步骤、原始错误、退出状态与 Actions 链接，可在同一镜像重跑，替换镜像前须获维护者明确同意。（历史案例：[CI 44402407330](https://github.com/zxsos/HGhubX/actions/runs/44402407330/job/135148647519) 曾因擅自添加官方源回退被撤销。）
 - **GitHub Actions 测试阶段 CI 与 CD 同步并行**：仅限于 GitHub Actions 测试／预览流程（如 `CI` 与 `Sync Test Branch` → `Test Preview`），CI 只是验证项，测试 CD 应与 CI 同步并行执行，不得为节约 Actions 资源把测试 CD 串行卡在 CI 通过之后；若 CD 先通过而 CI 未通过，再按 CI 结论驳回或修复，以缩短测试等待时间。
+- **全量校验默认通过 PR 交由 GitHub Actions 执行**：常规全量检查（`make check`、`pnpm test:smoke`、`make test-tv`、`cargo test` 与播放回归）直接提 PR 由 GitHub Actions 承担，不在本地耗时执行全量 check；本地仅按需做轻量定向核验或响应维护者明确要求，验证记录以 Actions 结果及实际已跑命令的字面输出为准。
 
 - 版本字段必须同步：`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
   `src-tauri/Cargo.lock` 的 `hghubx`。只改一处会造成“关于页/更新检查/安装包”版本错位。

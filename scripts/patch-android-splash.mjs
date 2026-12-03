@@ -16,7 +16,7 @@
  *   （tauri.conf.json 的 beforeBuildCommand 已自动调用，一般不用手动跑）
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -145,6 +145,26 @@ if (existsSync(manifestPath)) {
                 <data android:scheme="hghubx" android:host="import" />
             </intent-filter>`;
     updatedManifest = updatedManifest.replace(/(<\/activity\s*>)/, `${deepLinkFilter}\n        $1`);
+  }
+  if (standardAndroid && !/android:mimeType\s*=\s*["']application\/json["']/.test(updatedManifest)) {
+    // A file manager's "Open with" is a VIEW URI whose MIME type decides whether HGhubX is listed.
+    // Keep the scheme deep link separate: content/file URIs need no scheme and no storage permission.
+    const sourceFileFilter = `
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/json" />
+                <data android:mimeType="application/*+json" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/json" />
+                <data android:mimeType="application/*+json" />
+            </intent-filter>`;
+    updatedManifest = updatedManifest.replace(/(<\/activity\s*>)/, `${sourceFileFilter}\n        $1`);
   }
   if (!/android\.permission\.CAMERA/.test(updatedManifest)) {
     updatedManifest = updatedManifest.replace(
@@ -286,6 +306,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
@@ -647,6 +668,7 @@ class MainActivity : TauriActivity() {
       webView.addJavascriptInterface(HapticBridge(applicationContext), "__HG_HAPTIC__")
       webView.addJavascriptInterface(CacheBridge(webView), "__HG_CACHE__")
       webView.addJavascriptInterface(AppBridge(), "__HG_ANDROID__")
+      SourceFileImports.attach(webView)
     } catch (_: Throwable) {}
   }
 
@@ -684,6 +706,19 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun captureSourceFile(intent: Intent?) {
+    val handler = Handler(Looper.getMainLooper())
+    SourceFileImports.capture(applicationContext, intent) {
+      handler.post {
+        val content = findViewById<View>(android.R.id.content) ?: return@post
+        val wv = findWebView(content) ?: return@post
+        try {
+          wv.evaluateJavascript("window.dispatchEvent(new Event('hg:source-file'));", null)
+        } catch (_: Throwable) {}
+      }
+    }
+  }
+
   private fun keyboardOverlap(webView: WebView): Int {
     if (imeBottom == 0 || webView.height == 0) return 0
     val keyboardTop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -714,6 +749,7 @@ class MainActivity : TauriActivity() {
         wv.addJavascriptInterface(HapticBridge(applicationContext), "__HG_HAPTIC__")
         wv.addJavascriptInterface(CacheBridge(wv), "__HG_CACHE__")
         wv.addJavascriptInterface(AppBridge(), "__HG_ANDROID__")
+        SourceFileImports.attach(wv)
       } catch (_: Throwable) {}
       for (delay in longArrayOf(150L, 600L, 1500L)) {
         wv.postDelayed({ pushInsets(content) }, delay)
@@ -725,6 +761,7 @@ class MainActivity : TauriActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     captureDeepLink(intent)
+    captureSourceFile(intent)
   }
 
   override fun onResume() {
@@ -774,6 +811,7 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     onBackPressedDispatcher.addCallback(this, activityBackCallback)
     captureDeepLink(intent)
+    captureSourceFile(intent)
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     val content = findViewById<View>(android.R.id.content) ?: return
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
@@ -804,6 +842,13 @@ class MainActivity : TauriActivity() {
   const normalize = (text) => text.trim().replace(/\s+/g, " ");
   const currentActivity = readFileSync(appActivityPath, "utf8");
   const normalized = normalize(currentActivity);
+  const sourceFileHelper = join(root, "src-tauri", "android", "SourceFileImports.kt");
+  const generatedHelper = join(dirname(appActivityPath), "SourceFileImports.kt");
+  if (!existsSync(sourceFileHelper)) fail(sourceFileHelper, "缺少 Android 视频源文件接收器");
+  if (!existsSync(generatedHelper) ||
+      readFileSync(generatedHelper, "utf8") !== readFileSync(sourceFileHelper, "utf8")) {
+    copyFileSync(sourceFileHelper, generatedHelper);
+  }
   // Also accept projects already generated with previous versions of this bridge.
   const previousPatchedHashes = new Set([
     "52a0435284e8cd76196b4e73ab2f8394f041675f7736af31e6c083aae4e72c31",
@@ -819,6 +864,7 @@ class MainActivity : TauriActivity() {
     "1cdbf16f3740c43773978ac08d2e8d3856698cf453253a61271cef579938df74",
     "ef1281def7960b21babd37fa7a17f53eaa4edc8d0e31392fef78dc05a9c2fe6b",
     "e75fe9108882924903bf834f5ddee4359b90b5ac9d234d4a0824f63ad7396dc1",
+    "d1f8376833b35d565f5768aa8f04e13937e871cedc90198c74c9e7f5bba10197",
   ]);
   if (![templateActivity, patchedActivity].some((expected) => normalize(expected) === normalized) &&
       !previousPatchedHashes.has(createHash("sha256").update(normalized).digest("hex"))) {

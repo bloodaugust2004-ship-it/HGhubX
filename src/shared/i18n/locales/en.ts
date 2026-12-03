@@ -1138,6 +1138,9 @@ const en: Record<string, string> = {
   "竖屏配置": "Portrait",
   "横屏配置": "Landscape",
   "恢复默认轮盘": "Reset default wheel",
+  "视频源文件超出大小上限（最大 512 KB）": "The source file exceeds the size limit (512 KB).",
+  "视频源文件为空": "The source file is empty.",
+  "文件不是有效的 JSON 视频源或订阅": "The file is not a valid JSON source package or subscription.",
 };
 
 export default en;
