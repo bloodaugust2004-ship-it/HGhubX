@@ -16,6 +16,7 @@ type Quality = "main" | "hevc";
 type Props = {
   content: TvContent;
   sourceKey: string;
+  preferDirect?: boolean;
   part: string;
   resumeSeconds?: number;
   favorite: boolean;
@@ -36,7 +37,7 @@ type Prepared = { request: string; content: TvContent; parts: TvPart[]; streams:
 type Clock = { key: string; content: TvContent; part: string; seconds: number; duration: number; ready: boolean };
 const finiteSeconds = (value: number | undefined) => Number.isFinite(value) ? Math.max(0, value || 0) : 0;
 
-export default function PlayerPage({ content, sourceKey, part: initialPart, resumeSeconds = 0, favorite, rate: initialRate = 1, quality: initialQuality = "main", autoNext = true, skipIntroSecs = 0, skipOutroSecs = 0, onFavorite, onProgress, onBack, onMetadata, onPartChange, onPreferencesChange }: Props) {
+export default function PlayerPage({ content, sourceKey, preferDirect = false, part: initialPart, resumeSeconds = 0, favorite, rate: initialRate = 1, quality: initialQuality = "main", autoNext = true, skipIntroSecs = 0, skipOutroSecs = 0, onFavorite, onProgress, onBack, onMetadata, onPartChange, onPreferencesChange }: Props) {
   const preferences = useContentPreferences();
   const { pictureEnhancement } = usePlaybackPreferences();
   const key = `${content.kind}:${content.id}`;
@@ -365,7 +366,7 @@ export default function PlayerPage({ content, sourceKey, part: initialPart, resu
   const nextExists = loaded ? loaded.parts.findIndex(candidate => candidate.id === part) < loaded.parts.length - 1 : false;
 
   return <section className="tv-player" data-tv-modal={`player:${key}`} aria-label={`${item.title}播放器`}>
-    {!blocked && loaded && mediaSrc && <VideoSurface key={session} ref={video} src={mediaSrc} active={foreground} autoPlay={wanted.current} rate={rate} measurementKey={session}
+    {!blocked && loaded && mediaSrc && <VideoSurface key={session} ref={video} src={mediaSrc} preferDirect={preferDirect} active={foreground} autoPlay={wanted.current} rate={rate} measurementKey={session}
       pictureEnhancement={{ enabled: pictureEnhancement, strength: "standard" }}
       diagnosticContext={{ view: "tv_player", content_kind: content.kind, content_id: content.id, part, playback_session: loaded.serial }} className="tv-player-surface"
       onDuration={value => restore(session, value)}
@@ -394,7 +395,7 @@ export default function PlayerPage({ content, sourceKey, part: initialPart, resu
             cancelPreheat();
             const controller = new AbortController();
             preheatFlight.current = { key: preheatKey, controller };
-            void preheatHlsStart(nextUrl, controller.signal).finally(() => {
+            void preheatHlsStart(nextUrl, controller.signal, preferDirect).finally(() => {
               if (preheatFlight.current?.controller === controller) preheatFlight.current = null;
               if (!controller.signal.aborted) rememberAttemptedKey(preheated.current, preheatKey);
             });

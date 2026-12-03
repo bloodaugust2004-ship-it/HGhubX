@@ -41,6 +41,7 @@
   [`segment.rs`](../../src-tauri/src/media/segment.rs) 的 `load_segment()`、`load_segment_raw()`；
   [`response.rs`](../../src-tauri/src/media/response.rs) 的 `respond()`、`apply_byte_range()`、
   `segment_response()`；
+  直通媒体分段透传：[`src-tauri/src/media_range.rs`](../../src-tauri/src/media_range.rs) 的 `serve_segment()`；
   HLS 并发预读：[`src-tauri/src/media_prefetch.rs`](../../src-tauri/src/media_prefetch.rs) 的
   `on_playlist()`、`on_segment_access()`、`clear()`。
 - 诊断、脱敏与错误层：[`src-tauri/src/net_diag.rs`](../../src-tauri/src/net_diag.rs) 的
@@ -92,9 +93,15 @@
    预热首个非 `NONE` Key/Map 与前 2 个分片；当播放器通过 `/seg` 请求第 `N` 片时，`media_prefetch::on_segment_access()`
    立即后台并发滑窗预读 `N+1`、`N+2` 两片进入 `KEY_CACHE`/`SEG_CACHE`（调用无递归的 `load_segment_raw()`，复用
    `coalesce` 单飞去重、全局上限 3 路并发，按代次与 `request_scope` 取消过期队列，清缓存时同步清空）。
-7. `apply_byte_range()` 只处理单段 `bytes=`，支持 `start-end`、`start-`、`-suffix`；无效/多段
-   范围退回完整 200，越界返回 416。m3u8 永远完整返回，避免原生播放器的 0-1 字节探测把
-   `#EXTM3U` 截掉。Linux 的 loopback HTTP 还支持 HEAD，并只发送一份 `Content-Length`/CORS 头。
+7. `/seg` 在收到无条件单段 `Range` 且目标未命中分片缓存、路径非 `.m3u8`/`.m3u` 时，由
+   `media_range::serve_segment()` 沿用同一套严格目标校验、DNS 固定、最多 5 跳手动重定向、
+   DoH 回退与 22 秒总时限，向上游透传单次上限 2 MiB 的 `Range`（带 `Accept-Encoding: identity`）并校验
+   `Content-Range` 与响应体长度一致后直接返回 `206 Partial Content`（越界返回 `416`，
+   不把大 MP4 整包缓冲进内存）；若响应类型为 `mpegurl` 或首字节命中 `#EXTM3U`／BOM 前缀（含 `0-1` 探测），
+   立即回退 `load_segment()` 完整拉取并改写清单；若上游忽略 `Range` 返回 `200 OK`（限 64 MiB），
+   再由 `apply_byte_range()` 按请求切片。`apply_byte_range()` 只处理单段 `bytes=`，支持 `start-end`、
+   `start-`、`-suffix`；无效/多段范围退回完整 200，越界返回 416。m3u8 永远完整返回，避免原生播放器的
+   0-1 字节探测把 `#EXTM3U` 截掉。Linux 的 loopback HTTP 还支持 HEAD，并只发送一份 `Content-Length`/CORS 头。
 8. `diagnose()` 用与真实请求相同的路径做 DNS → TCP → HTTP 探测，读取 Windows 注册表、
    macOS `scutil`、Linux `gsettings` 和进程环境变量，输出 `verdict/summary/advice`。`heal_client()`、`verdict()` 与
    `proxy_probe_error()` 均识别 `InvalidContentType` / `corrupt message`（TLS 端口返回明文 HTTP），

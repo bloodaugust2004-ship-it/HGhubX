@@ -40,6 +40,7 @@ export type VideoHandle = {
 
 type Props = {
   src: string;
+  preferDirect?: boolean;
   poster?: string;
   autoPlay?: boolean;
   active?: boolean;
@@ -77,7 +78,7 @@ type Props = {
 
 /** 只负责「播」：hls.js + video 元素，控制条由外层渲染。 */
 const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
-  { src, poster, autoPlay = true, active = true, fadeIn = true, videoElementRef, measurementKey = src, diagnosticContext = {}, muted = false, loop = false, fit = "contain", volume = 1, rate = 1, ambientGlow = false, pictureEnhancement, balanceVolume = false, skipTiming,
+  { src, preferDirect: preferDirectProp, poster, autoPlay = true, active = true, fadeIn = true, videoElementRef, measurementKey = src, diagnosticContext = {}, muted = false, loop = false, fit = "contain", volume = 1, rate = 1, ambientGlow = false, pictureEnhancement, balanceVolume = false, skipTiming,
     onTime, onDuration, onSize, onPlay, onPlaying, onPause, onWaiting, onSeeked, onEnded, onError, onClearError, onClick, className = "" },
   ref,
 ) {
@@ -109,6 +110,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
   suspendedRef.current = suspended;
 
   const store = useStore();
+  const preferDirect = preferDirectProp ?? Boolean(store?.capabilities?.playback.mp4 && !store?.capabilities?.playback.hls);
   const skipPrefsRef = useRef<{ intro: number; outro: number; mode?: "intro" | "both" }>({ intro: 0, outro: 0, mode: skipTiming });
   skipPrefsRef.current = { intro: store?.skipIntroSecs ?? 0, outro: store?.skipOutroSecs ?? 0, mode: skipTiming };
   const querySuperResolution = superResolutionRequested();
@@ -250,7 +252,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     video.addEventListener("resize", onVideoResize);
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null; }
 
-    const source = playbackSource(src, Hls.isSupported());
+    const source = playbackSource(src, Hls.isSupported(), preferDirect);
     let disconnectNative: (() => void) | undefined;
     trace("source.load", { engine: source.engine, auto_play: autoPlay, resource: mediaResource(src), host: mediaHost(src) });
 
@@ -345,7 +347,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src, proxyRecovery.revision, suspended]);
+  }, [src, preferDirect, proxyRecovery.revision, suspended]);
 
   useLayoutEffect(() => { recoveryRef.current?.activityChanged(); }, [activity.active]);
 
