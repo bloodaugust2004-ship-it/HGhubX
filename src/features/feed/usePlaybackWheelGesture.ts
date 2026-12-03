@@ -417,10 +417,6 @@ export function usePlaybackWheelGesture(
     };
 
     if (adjustment) {
-      if (adjustment.action === "volume" && adjustment.armed) {
-        config.setVolume(adjustment.value);
-        feedback(session, "medium");
-      }
       if (adjustment.action === "seek" && adjustment.armed && Math.abs(adjustment.value - adjustment.initial) >= 0.05) {
         seek(adjustment.value);
         feedback(session, "medium");
@@ -428,16 +424,6 @@ export function usePlaybackWheelGesture(
       if (adjustment.action === "episode" && adjustment.armed && adjustment.value !== config.episode) {
         config.pickEpisode(adjustment.value);
         feedback(session, "medium");
-      }
-      if (adjustment.action === "rate" && adjustment.armed) {
-        const selectedRate = adjustment.rates[adjustment.detent.step];
-        if (selectedRate !== undefined && selectedRate !== effectiveRate) {
-          config.setRate(selectedRate);
-          feedback(session, "medium");
-        }
-      }
-      if (adjustment.action === "holdRate") {
-        setTemporaryRate(0);
       }
       current.current = null;
       setDisplay(null);
