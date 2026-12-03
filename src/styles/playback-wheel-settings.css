@@ -1,22 +1,45 @@
 .ios-wheel-settings { display:grid; gap:14px; padding:4px 16px 12px; min-width:0; color:var(--p-on); }
 .ios-wheel-settings-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .ios-wheel-settings-header h2 { font-size:17px; font-weight:700; }
-.ios-wheel-settings-preview { display:block; width:min(100%, 224px); margin-inline:auto; touch-action:none; }
-.ios-wheel-settings-rim { fill:var(--glass-bg); stroke:var(--glass-edge); }
-.ios-wheel-settings-center { fill:var(--glass-bg-strong); stroke:var(--glass-edge); }
-.ios-wheel-settings-sector { cursor:pointer; fill:var(--p-s3); stroke:var(--glass-edge); }
-.ios-wheel-settings-sector[data-active="true"] { fill:var(--p-primary); }
-.ios-wheel-settings-sector text { fill:var(--p-on); stroke:none; font-size:21px; font-weight:700; }
-.ios-wheel-settings-sector[data-active="true"] text { fill:var(--p-on-primary); }
-.ios-wheel-settings-angle { fill:var(--p-on); font-size:15px; font-weight:650; }
-.ios-wheel-settings-boundary { cursor:grab; }
-.ios-wheel-settings-boundary circle:last-child { fill:var(--p-on); stroke:var(--p-accent); stroke-width:2; pointer-events:none; }
-.ios-wheel-settings-directions { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; }
-.ios-wheel-settings-directions > button { min-height:44px; padding:4px; font-size:20px; }
-.ios-wheel-settings-directions > button[aria-pressed="true"] { color:var(--p-on-primary); background:var(--p-primary); }
+.ios-wheel-settings-editor { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:14px; }
+.ios-wheel-settings-visual,.ios-wheel-settings-fields,.ios-wheel-settings-field { display:grid; gap:10px; min-width:0; }
+.ios-wheel-settings-preview {
+  display:grid; place-items:center; padding:18px;
+  border:1px solid var(--glass-edge); border-radius:var(--r-md);
+  background:radial-gradient(ellipse at 72% 22%, var(--p-tint), transparent 72%),var(--p-s3);
+}
+.ios-wheel-settings-dial {
+  --wheel-size:224px;
+  position:relative; width:min(100%,var(--wheel-size)); aspect-ratio:1;
+}
+.ios-wheel-settings-anchor {
+  position:absolute; z-index:1; width:7px; height:7px; transform:translate(-50%,-50%);
+  border:1px solid var(--glass-edge); border-radius:50%; background:var(--p-primary); pointer-events:none;
+}
+.ios-wheel-settings-boundary.ios-button {
+  display:grid; place-items:center; position:absolute; z-index:2; width:48px; height:48px;
+  min-width:48px; min-height:48px; padding:0; border:0; border-radius:50%;
+  background:transparent; box-shadow:none; transform:translate(-50%,-50%); touch-action:none; cursor:grab;
+}
+.ios-wheel-settings-boundary.ios-button:active { cursor:grabbing; scale:1; }
+.ios-wheel-settings-boundary > span {
+  display:block; width:15px; height:15px; border:2px solid var(--p-accent); border-radius:50%;
+  background:var(--p-on); box-shadow:var(--control-shadow); pointer-events:none;
+}
+.ios-wheel-settings-directions { display:grid; grid-template-columns:repeat(3,minmax(44px,1fr)); gap:6px; width:min(100%,224px); justify-self:center; }
+.ios-wheel-settings-directions > .ios-button { min-height:44px; padding:4px; font-size:19px; }
+.ios-wheel-settings-directions > .ios-button[data-empty="true"]:not([aria-pressed="true"]) { border-style:dashed; color:var(--p-mut); box-shadow:none; }
+.ios-wheel-settings-directions > .ios-button[aria-pressed="true"] { color:var(--p-on-primary); background:var(--p-primary); }
+.ios-wheel-settings-transparency { border-top:0; padding:0 4px; }
+.ios-wheel-settings-haptics { border-top:1px solid var(--ios-edge); padding-top:10px; }
+.ios-wheel-settings-haptics .ios-segmented-items > .ios-button { padding-inline:2px; font-size:12px; }
 .ios-wheel-settings-footer { display:flex; flex-wrap:wrap; gap:8px; }
 .ios-wheel-settings-footer > button { min-height:44px; padding:8px 12px; font-size:13px; }
 .ios-wheel-settings-footer > button:last-child { flex:1; }
+@media (orientation:landscape) and (min-width:540px) {
+  .ios-wheel-settings-editor { grid-template-columns:minmax(0, .86fr) minmax(0, 1.14fr); }
+  .ios-wheel-settings-dial { --wheel-size:178px; }
+}
 .playback-control-settings { display:grid; gap:0; }
 .playback-control-settings .playback-control-setting { min-height:62px; }
 .playback-control-heading { padding:12px 14px 4px; }

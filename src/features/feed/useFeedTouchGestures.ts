@@ -191,7 +191,6 @@ export function useFeedTouchGestures({
             clearTap();
             window.clearTimeout(cueTimer.current);
             setCue(null);
-            triggerHaptic("medium");
           }
           return;
         }

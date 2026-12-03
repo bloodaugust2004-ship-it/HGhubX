@@ -114,7 +114,7 @@ export function FeedPlayerShellChrome({
   pickEp, desktopNext, onNext, togglePip, lockControls, toggleFull, exitFs,
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast,
 }: Omit<Props, "clean">) {
-  const { capabilities, lineEpoch, platform, hiddenPlaybackButtons } = useStore();
+  const { capabilities, lineEpoch, platform, hiddenPlaybackButtons, playbackWheelTransparency } = useStore();
   const customizableChrome = platform === "android" && !isDesktop;
   const isHidden = (button: string) => customizableChrome
     && hiddenPlaybackButtons.includes(button as typeof hiddenPlaybackButtons[number]);
@@ -204,7 +204,7 @@ export function FeedPlayerShellChrome({
 
       {!isDesktop && active && !controlsLocked && !wheelDisplay &&
         <MobileGestureFeedback cue={gestureCue} lockedRate={lockedRate} onUnlock={onUnlockSpeed} />}
-      {active && !controlsLocked && wheelDisplay && <PlaybackWheelOverlay {...wheelDisplay} />}
+      {active && !controlsLocked && wheelDisplay && <PlaybackWheelOverlay {...wheelDisplay} transparency={playbackWheelTransparency} />}
 
       {/* 移动端全屏顶部/底部柔光渐变底衬（无 backdrop-filter，保证亮画面控件清晰且不闪烁） */}
       {!isDesktop && fs && !idle && (

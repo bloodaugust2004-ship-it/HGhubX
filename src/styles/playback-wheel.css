@@ -32,6 +32,28 @@
   width: var(--wheel-size);
   height: var(--wheel-size);
   transform: translate(-50%, -50%);
+}
+
+.playback-wheel-dial-surface {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 1;
+  color: var(--p-on);
+}
+
+.playback-wheel-dial-surface::before,
+.playback-wheel-center::before,
+.playback-wheel-adjustment::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: var(--wheel-glass-opacity, 1);
+  pointer-events: none;
+}
+
+.playback-wheel-dial-surface::before {
   border-radius: 50%;
   /* Translucent glass and an inset rim stay readable without WebView backdrop compositing. */
   background: var(--glass-shine), var(--glass-bg);
@@ -50,6 +72,7 @@
   stroke: var(--glass-edge);
   stroke-width: .8;
   stroke-linejoin: round;
+  fill-opacity: var(--wheel-glass-opacity, 1);
 }
 
 .playback-wheel-sector[data-adjustment="true"] {
@@ -60,6 +83,11 @@
 .playback-wheel-sector[data-selected="true"] {
   fill: var(--p-primary);
   stroke: var(--p-primary);
+  fill-opacity: max(.45, var(--wheel-glass-opacity, 1));
+}
+
+.playback-wheel-sector[data-editable="true"] {
+  cursor: pointer;
 }
 
 .playback-wheel-slot,
@@ -75,10 +103,13 @@
   font-size: 11px;
   font-weight: 650;
   line-height: 1.15;
+  pointer-events: none;
+  text-shadow: 0 1px 3px var(--p-bg);
 }
 
 .playback-wheel-slot[data-selected="true"] {
   color: var(--p-on-primary);
+  text-shadow: 0 1px 2px var(--p-primary);
 }
 
 .playback-wheel-slot-label {
@@ -94,10 +125,14 @@
   width: 32%;
   height: 32%;
   padding: 5px;
+  isolation: isolate;
+  overflow-wrap: anywhere;
+}
+
+.playback-wheel-center::before {
   border: 1px solid var(--glass-edge);
   border-radius: 50%;
   background: var(--glass-shine), var(--glass-bg-strong);
-  overflow-wrap: anywhere;
 }
 
 .playback-wheel-glyph {
@@ -132,14 +167,19 @@
   max-width: calc(100% - var(--wheel-safe-left) - var(--wheel-safe-right) - 24px);
   min-height: 38px;
   padding: 7px 13px;
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--control-radius);
-  background: var(--glass-shine), var(--glass-bg-strong);
-  box-shadow: var(--control-shadow);
+  isolation: isolate;
   font-size: 14px;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   text-align: center;
+  text-shadow: 0 1px 3px var(--p-bg);
+}
+
+.playback-wheel-adjustment::before {
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--control-radius);
+  background: var(--glass-shine), var(--glass-bg-strong);
+  box-shadow: var(--control-shadow);
 }
 
 .playback-wheel-adjustment strong {

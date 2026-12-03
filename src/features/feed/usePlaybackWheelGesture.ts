@@ -2,12 +2,14 @@ import { useRef, useState, type RefObject } from "react";
 import { fmtTime } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { wheelSectorAt, wheelSectors, type WheelAction, type WheelSector, type WheelSlot } from "../../shared/model/playbackWheel";
+import type { PlaybackWheelHaptics } from "../../shared/model/playbackWheelPreferences";
 import type { PlaybackClock, VideoHandle } from "../playback";
 import { clampGestureSeek, HOLD_SPEED_STEPS, startSpeedHold, TAP_JUMP_SECS, trackSpeedDetent, type HoldPoint, type SpeedDetent } from "./mobileHold";
-import { triggerHaptic } from "../../shared/lib/haptics";
+import { triggerHaptic, type HapticKind } from "../../shared/lib/haptics";
 
 export type WheelPlaybackOptions = {
   slots: WheelSlot[];
+  haptics: PlaybackWheelHaptics;
   setVolume: (volume: number) => void;
   setRate: (rate: number) => void;
   episode: number;
@@ -27,6 +29,9 @@ type Session = {
   origin: HoldPoint;
   sectors: WheelSector[];
   video: HTMLVideoElement;
+  selectedIndex: number | null;
+  haptics: PlaybackWheelHaptics;
+  lastPulse: number;
   adjustment?: Adjustment;
 };
 
@@ -39,9 +44,18 @@ export type WheelDisplay = {
 
 const SELECT_DISTANCE = 15;
 const ADJUST_DISTANCE = 36;
+const WHEEL_HAPTIC_INTERVAL_MS = 55;
 const RATE_STEPS = [0.75, 1, 1.25, ...HOLD_SPEED_STEPS];
 const RATE_STEPS_DESCENDING = [...RATE_STEPS].reverse();
 const clampVolume = (volume: number) => Math.max(0, Math.min(1, volume));
+
+function feedback(session: Session, kind: HapticKind) {
+  if (session.haptics === "off") return;
+  const now = performance.now();
+  if (now - session.lastPulse < WHEEL_HAPTIC_INTERVAL_MS) return;
+  session.lastPulse = now;
+  triggerHaptic(kind, session.haptics === "app" ? undefined : session.haptics);
+}
 
 function selectedSector(session: Session, point: HoldPoint) {
   const dx = point.x - session.origin.x;
@@ -75,8 +89,10 @@ export function usePlaybackWheelGesture(
     if (!config || !video || !handle?.isActive()) return false;
     const sectors = wheelSectors(config.slots);
     if (!sectors.length) return false;
-    current.current = { origin, sectors, video };
+    const session: Session = { origin, sectors, video, selectedIndex: null, haptics: config.haptics, lastPulse: -Infinity };
+    current.current = session;
     setDisplay({ origin, sectors, selectedIndex: null });
+    feedback(session, "medium");
     return true;
   };
 
@@ -88,7 +104,11 @@ export function usePlaybackWheelGesture(
     if (!session.adjustment) {
       const sector = selectedSector(session, point);
       const selectedIndex = sector?.index ?? null;
-      setDisplay(previous => previous?.selectedIndex === selectedIndex ? previous : { origin, sectors, selectedIndex });
+      if (selectedIndex !== session.selectedIndex) {
+        session.selectedIndex = selectedIndex;
+        setDisplay({ origin, sectors, selectedIndex });
+        if (sector) feedback(session, "tick");
+      }
       if (!sector || Math.hypot(point.x - origin.x, point.y - origin.y) < ADJUST_DISTANCE) return;
       switch (sector.action) {
         case "volume":
@@ -112,7 +132,7 @@ export function usePlaybackWheelGesture(
           session.adjustment = { action: "holdRate", rate: HOLD_SPEED_STEPS[startSpeedHold(point, effectiveRate).step] };
           break;
       }
-      if (session.adjustment) triggerHaptic("tick");
+      if (session.adjustment) feedback(session, "tick");
     }
 
     const adjustment = session.adjustment;
@@ -139,12 +159,16 @@ export function usePlaybackWheelGesture(
         break;
       case "episode": {
         const offset = point.x - adjustment.x;
-        adjustment.value = Math.abs(offset) >= 24 ? adjacentEpisode(config, Math.sign(offset)) : config.episode;
+        const next = Math.abs(offset) >= 24 ? adjacentEpisode(config, Math.sign(offset)) : config.episode;
+        if (next !== adjustment.value) feedback(session, "tick");
+        adjustment.value = next;
         value = tr("第 {0}集{1}", adjustment.value, "");
         break;
       }
       case "rate": {
+        const previousStep = adjustment.detent.step;
         adjustment.detent = trackSpeedDetent(adjustment.detent, point.x, adjustment.rates.length - 1);
+        if (adjustment.detent.step !== previousStep) feedback(session, "tick");
         const rate = adjustment.rates[adjustment.detent.step];
         setTemporaryRate(adjustment.detent.step === adjustment.initialStep ? 0 : rate);
         value = `${rate}×`;

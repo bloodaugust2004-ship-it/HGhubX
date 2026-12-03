@@ -95,6 +95,10 @@
    与视频源支持的页面选项（「首页／搜索／分类／我的」），不另加副标题。
    `fsIdleSecs` 继续沿用原键，应用于全屏与非全屏播放控件；
    `idleControlsTransparency` 保存淡化阶段的整数透明百分比（10–90，默认 60），旧记录缺字段时取默认。
+   Android 的 `playbackWheel` 保留每个固定方位的动作和宽度权重；手调分界还存顺时针相邻方位与角度，
+   相邻方位变化后失效的分界从剩余设置重新分配。旧布局无需重置。轮盘独立偏好同样保存在 `hghubx_app_v1`：
+   `playbackWheelTransparency` 是 0–80 的整数百分比（默认 0）；`playbackWheelHaptics` 默认为 `app`，
+   也可设为 `off`、`light`、`medium`、`strong`，不修改应用全局反馈偏好。
 3. 主题偏好单独存 `STORAGE_KEYS.theme`（`light`/`dark`/`system`）。启动时先应用已保存主题，
    再根据 `prefers-color-scheme` 解析 `system`；解析结果不覆盖偏好本身。写主题失败只忽略，
    不阻塞界面。界面语言单独存 `STORAGE_KEYS.locale`（`zh-CN`/`zh-TW`/`en`），未保存或词典加载失败时

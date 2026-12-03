@@ -7,6 +7,7 @@ import type { User } from "../api/types";
 import { readStorage, STORAGE_KEYS } from "../storage/storage";
 import { pickGuestData, useAccountData, type GuestData } from "./accountData";
 import { DEFAULT_WHEEL_SLOTS, normalizePlaybackWheel, PLAYBACK_BUTTONS, type PlaybackButton, type WheelSlot } from "./playbackWheel";
+import { DEFAULT_WHEEL_TRANSPARENCY, normalizeWheelHaptics, normalizeWheelTransparency, type PlaybackWheelHaptics } from "./playbackWheelPreferences";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -129,6 +130,8 @@ type Persist = GuestData & {
   /** Mobile long-press left-half slow motion (0.5x); default false = whole-screen fast hold. */
   holdSlowEnabled: boolean;
   playbackWheel: WheelSlot[];
+  playbackWheelTransparency: number;
+  playbackWheelHaptics: PlaybackWheelHaptics;
   /** Android mobile Feed controls hidden from the on-screen chrome. */
   hiddenPlaybackButtons: PlaybackButton[];
   /** OLED burn-in protection: pixel shift on static UI and dimming when paused/idle. */
@@ -142,6 +145,7 @@ const DEFAULTS: Persist = {
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
   skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, hiddenPlaybackButtons: [], oledGuard: false,
+  playbackWheelTransparency: DEFAULT_WHEEL_TRANSPARENCY, playbackWheelHaptics: "app",
 };
 
 const playbackButtonIds = new Set<string>(PLAYBACK_BUTTONS.map(({ id }) => id));
@@ -220,10 +224,12 @@ function loadPersist(): Persist {
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const playbackWheel = normalizePlaybackWheel(p.playbackWheel);
+    const playbackWheelTransparency = normalizeWheelTransparency(p.playbackWheelTransparency);
+    const playbackWheelHaptics = normalizeWheelHaptics(p.playbackWheelHaptics);
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
     const oledGuard = p.oledGuard === true;
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
-    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
+    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, playbackWheelTransparency, playbackWheelHaptics, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
   } catch {
     return DEFAULTS;
   }
@@ -314,6 +320,8 @@ type Store = {
   skipOutroSecs: number; setSkipOutroSecs: (secs: number) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   playbackWheel: WheelSlot[]; setPlaybackWheel: (slots: WheelSlot[]) => void;
+  playbackWheelTransparency: number; setPlaybackWheelTransparency: (value: number) => void;
+  playbackWheelHaptics: PlaybackWheelHaptics; setPlaybackWheelHaptics: (value: PlaybackWheelHaptics) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
   oledGuard: boolean; setOledGuard: (on: boolean) => void;
   /** Test-only override for the super-resolution canvas size. */
@@ -924,6 +932,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const playbackWheel = normalizePlaybackWheel(slots);
     setP((s) => ({ ...s, playbackWheel }));
   }, []);
+  const setPlaybackWheelTransparency = useCallback((value: number) => {
+    const playbackWheelTransparency = normalizeWheelTransparency(value);
+    setP(previous => ({ ...previous, playbackWheelTransparency }));
+  }, []);
+  const setPlaybackWheelHaptics = useCallback((value: PlaybackWheelHaptics) => {
+    const playbackWheelHaptics = normalizeWheelHaptics(value);
+    setP(previous => ({ ...previous, playbackWheelHaptics }));
+  }, []);
   const setHiddenPlaybackButtons = useCallback((buttons: PlaybackButton[]) => {
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(buttons);
     setP((s) => ({ ...s, hiddenPlaybackButtons }));
@@ -965,6 +981,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     skipOutroSecs: p.skipOutroSecs, setSkipOutroSecs,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     playbackWheel: p.playbackWheel, setPlaybackWheel,
+    playbackWheelTransparency: p.playbackWheelTransparency, setPlaybackWheelTransparency,
+    playbackWheelHaptics: p.playbackWheelHaptics, setPlaybackWheelHaptics,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
     oledGuard: p.oledGuard, setOledGuard,
     srTestScale, setSrTestScale,
@@ -978,7 +996,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     get toasts() { return toastList; }, toast, lineEpoch,
     sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState,
   }), [theme, themePreference, setTheme, tab, setTab, stack, push, openRootPage, pop, user, loginOpen, logout,
-    p, account, setIdleControlsTransparency,
+    p, account, setIdleControlsTransparency, setPlaybackWheelTransparency, setPlaybackWheelHaptics,
     setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setBalanceVolume, setFsIdleSecs, setStartupTab, setAmbientGlow, setEnhanceMode, setEnhanceStrength, setSkipIntroSecs, setSkipOutroSecs, setHoldSlowEnabled, setPlaybackWheel, setHiddenPlaybackButtons, setOledGuard, srTestScale, srTestDetailGain, srTestPortraitContrast, srTestDeblock, srTestGrain, srTestFaceMask, setVolume, addSearch, removeSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
     toast, lineEpoch, sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState, theater, setTheater, fs, setFs, clean, setClean, locked, setLocked]);
 

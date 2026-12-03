@@ -99,6 +99,8 @@
 | 2026-12-02 | 画面增强能出帧仍严重掉帧（#373） | 音画继续，但增强画面卡顿、抽帧或在原画与增强画面间跳动 | 固定 200 毫秒超时远长于常见视频的单帧间隔，重复试跑会反复更换显示层 | 以实际源帧节奏验证单遍增强持续输出，跟不上时停止本次播放的增强工作。复测需覆盖连续出帧与折叠，不能把首次显示当作流畅性 | [`PictureEnhancementCanvas.tsx`](../src/features/playback/PictureEnhancementCanvas.tsx)、[`scripts/test-playback.mjs`](../scripts/test-playback.mjs)（现有增强场景） |
 | 2026-12-03 | Android 播放轮盘动作与画面控件互相绑定 | 用户只能把预设动作放进轮盘，无法独立决定画面按钮是否保留；轮盘内的锁定倍率也没有稳定的用户价值 | 轮盘动作和画面控件没有独立偏好，锁定倍率占用一个方向且与临时倍速状态混淆 | 移除轮盘锁定倍率；在「播放控件」中分别配置画面可见性与轮盘动作，允许只保留画面、只放入轮盘、两者同时保留或两处都隐藏 | [`src/shared/model/playbackWheel.ts`](../src/shared/model/playbackWheel.ts)、[`src/features/settings/PlaybackControlSettings.tsx`](../src/features/settings/PlaybackControlSettings.tsx)、[`src/features/feed/FeedItemChrome.tsx`](../src/features/feed/FeedItemChrome.tsx)（常驻回归待核实） |
 
+| 2026-12-03 | Android 轮盘留空后方向与手势错位 | 「右上」留空后，「右」配置为进度区，正右滑动却可能锁屏；设置预览与实机轮盘造型不同 | 重分区只固定第一个方向，设置再把原方位箭头画在偏移的扇区中心；预览和播放各画一套 | 每个已绑定方位都必须落在自己的扇区；编辑预览复用播放轮盘外观，分界调节以手势起点计算并受相邻方位限制 | [轮盘模型](../src/shared/model/playbackWheel.ts)、[共享玻璃轮盘](../src/features/playback/PlaybackWheelDial.tsx)（常驻回归待核实） |
+
 新回归的追加方式：
 
 1. 在对应子系统页确认这是当前行为变化，不是提案。
