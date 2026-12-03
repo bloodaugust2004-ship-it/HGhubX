@@ -95,6 +95,8 @@ jobs:
         run: pnpm exec tsc -p sdk/source-plugin/v1/tsconfig.json
       - name: Shell purity
         run: node scripts/check-shell-purity.mjs
+      - name: Apple workflows
+        run: node scripts/check-apple-workflows.mjs
       - name: Build frontend
         run: pnpm build
       - name: Size budgets

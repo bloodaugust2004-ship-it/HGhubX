@@ -33,17 +33,18 @@ ad-hoc 签名都不应进入仓库或本机脚本输出。
   [`scripts/check-version-sync.mjs`](../../scripts/check-version-sync.mjs)（支持 `--target all|standard|tv`）、
   [`scripts/check-doc-links.mjs`](../../scripts/check-doc-links.mjs)、
   [`scripts/check-shell-purity.mjs`](../../scripts/check-shell-purity.mjs)、
+  [`scripts/check-apple-workflows.mjs`](../../scripts/check-apple-workflows.mjs)、
   [`scripts/check-size-budgets.mjs`](../../scripts/check-size-budgets.mjs)、
   [`tools/size-budgets.json`](../../tools/size-budgets.json)、
   [`scripts/pack-source.mjs`](../../scripts/pack-source.mjs)（视频源插件打包与 Ed25519 签名工具）。
-- iOS/TV/HarmonyOS 打包：[`scripts/build-ios-unsigned.sh`](../../scripts/build-ios-unsigned.sh)、
+- iOS/TV/HarmonyOS 打包：[`scripts/select-xcode-27.sh`](../../scripts/select-xcode-27.sh)、[`scripts/build-ios-unsigned.sh`](../../scripts/build-ios-unsigned.sh)、
   [`scripts/build-android-tv.mjs`](../../scripts/build-android-tv.mjs)（含 `--android-init` / `--android-build` 临时覆盖与自动清理）、
   [`scripts/patch-android-tv.mjs`](../../scripts/patch-android-tv.mjs)、
   [`scripts/patch-ohos-cargo.mjs`](../../scripts/patch-ohos-cargo.mjs)（仅在 HarmonyOS CI job 临时切换 OpenHarmony Tauri 依赖与能力配置）；图标/启动屏：
   `generate-ios-icons.mjs`、`sync-ios-icons.mjs`、`patch-ios-splash.mjs`、
   `sync-android-icons.mjs`（同步 `src-tauri/icons/android/` 含 Android 13+ Material You 单色自适应图层 `drawable/ic_launcher_monochrome.xml` 与 `mipmap-anydpi-v26/ic_launcher*.xml`）、`patch-android-splash.mjs`。
 - 本地入口：[`Makefile`](../../Makefile) 的 `check`、`test-rust`、`test-web`、`test-tv`、`test-smoke`、
-  `i18n`、`docs`、`budget`、`release-check`、`purity`。
+  `i18n`、`docs`、`budget`、`release-check`、`purity`、`workflows`。
 
 ## 主运行时路径
 
@@ -61,15 +62,15 @@ ad-hoc 签名都不应进入仓库或本机脚本输出。
 2. Tauri 构建的 `beforeBuildCommand` 在 Vite 构建后跑图标生成/同步和 Android 启动屏/体积优化补丁
    （`patch-android-splash.mjs` 同时写入 `proguard-hghubx.pro` keep 规则与 `build.gradle.kts` 的 `resourceConfigurations`、`isShrinkResources = true`、`useLegacyPackaging = true` 与 `META-INF` 排除；iOS 启动屏补丁由 `scripts/build-ios-unsigned.sh` 执行），再打包 `dist`。桌面入口为
    `pnpm tauri build`；开发为 `pnpm tauri dev`。
-3. `make check` 等价于 `test-rust` + `test-web` + `i18n` + `docs` + `budget` + `release-check` + `purity`：
+3. `make check` 等价于 `test-rust` + `test-web` + `i18n` + `docs` + `budget` + `release-check` + `purity` + `workflows`：
    `cargo check --manifest-path src-tauri/Cargo.toml --all-targets`、
    `cargo test --manifest-path src-tauri/Cargo.toml --lib`、`pnpm build`、
    `node scripts/check-i18n.mjs`、`node scripts/check-doc-links.mjs`、
    `node scripts/check-size-budgets.mjs`、`node scripts/check-version-sync.mjs`、
-   `node scripts/check-shell-purity.mjs`。它**不包含**
+   `node scripts/check-shell-purity.mjs`、`node scripts/check-apple-workflows.mjs`。它**不包含**
    `pnpm test:smoke`；smoke 由 CI 的独立 job 和 `make test-smoke` 执行。
 4. 标准版 CI 日常校验（`ci.yml`，`pull_request`、推送 `main` 或手动 `mode=ci`）：
-   - `frontend`：Node 22、pnpm 10、版本字段检查（同时校验标准版与 TV 版）、i18n 字典检查、文档链接、纯壳边界守卫（`check-shell-purity.mjs`）、标准版 `pnpm build`、尺寸预算。
+   - `frontend`：Node 22、pnpm 10、版本字段检查（同时校验标准版与 TV 版）、i18n 字典检查、文档链接、纯壳边界守卫（`check-shell-purity.mjs`）、Apple 工作流与 Xcode 27 选择器检查（`check-apple-workflows.mjs`）、标准版 `pnpm build`、尺寸预算。
    - `rust`：Linux 系统依赖、`cargo check --all-targets`、`cargo test --lib`。
    - `smoke`：安装 Chromium，运行 `pnpm test:smoke`。
    - `playback`：优先使用运行器的 FFmpeg 和浏览器；需要安装 FFmpeg 时沿用维护者指定的清华源
@@ -89,9 +90,9 @@ ad-hoc 签名都不应进入仓库或本机脚本输出。
      （正式发布编 `aarch64 armv7 x86_64`，`quick` 编 `aarch64 armv7`，显式 `android-arm64` 仅编 `aarch64`），
      按 ABI 产出并用 secrets 中的 keystore `apksigner` 签名，文件名为 `HGhubX_<version>_<abi>.apk`；
      随后 `aapt2 dump badging` 打印实际 `versionCode`。
-   - macOS：运行在 `xcode-27` 镜像并自动切换至镜像内最新 `Xcode 27.x` SDK；`quick` 只编 arm64，正式发布编 universal，产物 `HGhubX_<version>_universal.dmg`
+   - macOS：运行在 `macos-latest` 镜像；`quick` 只编 arm64，正式发布编 universal，产物 `HGhubX_<version>_universal.dmg`
      （quick 为 `_arm64.dmg`），ad-hoc 签名。
-   - iOS：运行在 `xcode-27` 镜像并自动切换至镜像内最新 `Xcode 27.x` SDK；`pnpm tauri ios init --ci`，用 PlistBuddy 补横竖屏与相机权限（同时由 `Info.ios.plist` 提供本地网络权限与 `hghubx://` 深链），再跑
+   - iOS：运行在 `xcode-27` 镜像，通过 [`scripts/select-xcode-27.sh`](../../scripts/select-xcode-27.sh) 自动匹配最新 `Xcode 27.x`（兼容补丁号、`beta`、`RC`、连字符命名及单 `Xcode.app` 的 `PlistBuddy` 版本回退），在未找到 `Xcode 27.x` 或 `xcodebuild -showsdks` 缺少 `iphoneos27` SDK 时立即失败（仅检测到 `iphoneos27.0` 时发出告警）；随后执行 `pnpm tauri ios init --ci`，用 PlistBuddy 补横竖屏与相机权限（同时由 `Info.ios.plist` 提供本地网络权限与 `hghubx://` 深链），再跑
      `scripts/build-ios-unsigned.sh <version>`；Xcode `CODE_SIGNING_ALLOWED=NO` 编译后执行 `xattr -cr`、`codesign --force --deep --sign - --timestamp=none`、`otool -l` 校验 `LC_CODE_SIGNATURE` 并以 `zip -qrX` 产出 `HGhubX_<version>_ios.ipa`，同时打印打包后 `Info.plist` 的 `DTSDKName`/`DTXcode` 以便核验。
    - Linux：`pnpm tauri build` 按 `src-tauri/tauri.linux.conf.json` 同时产出 deb 与 rpm，文件名 `HGhubX_<version>_amd64.deb` 与 `HGhubX_<version>_x86_64.rpm`。
    - HarmonyOS：`harmonyos` job 先执行 `node scripts/patch-ohos-cargo.mjs`（仅在 CI 临时切换 `richerfu/tauri` `feat-openharmony` 依赖、剥离桌面端 `deep-link`／`single-instance`／`updater` 与 `core:app:allow-exit` 权限），再通过 OpenHarmony SDK 与 `cargo tauri ohos build --target aarch64` 产出未签名包 `HGhubX_<version>_ohos_arm64_unsigned.hap`。
@@ -194,11 +195,12 @@ make check
 make test-tv
 node scripts/check-doc-links.mjs
 node scripts/check-shell-purity.mjs
+node scripts/check-apple-workflows.mjs
 node scripts/check-version-sync.mjs
 node scripts/check-version-sync.mjs --target tv
 ```
 
 `make check` 不包含 smoke；需要浏览器用例时单独 `pnpm test:smoke`（含 `account-sync`；账号 fixture
 也可单独用 `node scripts/test-account-sync-empty-state.mjs` 运行）。`pnpm test:playback` 需要
-FFmpeg/Chromium，iOS 打包校验通过 `ci.yml`（`mode=package, platforms=ios`）在 macOS runner 执行。
+FFmpeg/Chromium，iOS 打包校验通过 `release.yml`／`test-preview.yml`（`platforms=ios`）在 macOS runner 执行。
 报告里必须写清命令、版本/输入、字面结果和退出状态；没有运行的命令不能写成“已通过”。

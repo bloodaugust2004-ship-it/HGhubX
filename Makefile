@@ -1,8 +1,8 @@
-.PHONY: check test-rust test-web test-tv test-smoke i18n docs budget release-check purity
+.PHONY: check test-rust test-web test-tv test-smoke i18n docs budget release-check purity workflows
 
 # The verification of record is GitHub Actions. These targets are the same
 # commands CI runs, so a local run (when requested) and CI cannot drift.
-check: test-rust test-web i18n docs budget release-check purity
+check: test-rust test-web i18n docs budget release-check purity workflows
 
 test-rust:
 	cargo check --manifest-path src-tauri/Cargo.toml --all-targets
@@ -32,3 +32,6 @@ release-check:
 
 purity:
 	node scripts/check-shell-purity.mjs
+
+workflows:
+	node scripts/check-apple-workflows.mjs

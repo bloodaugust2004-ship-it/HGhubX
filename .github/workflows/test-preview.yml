@@ -277,7 +277,7 @@ jobs:
     concurrency:
       group: test-preview-macos
       cancel-in-progress: true
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 60
     env:
       CARGO_PROFILE_RELEASE_LTO: thin
@@ -286,15 +286,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
-      - name: 切换至最新 Xcode 27 SDK
-        shell: bash
-        run: |
-          LATEST_XCODE="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -E '/Xcode_[0-9]+(\.[0-9]+)?\.app$' | sort -V | tail -1 || true)"
-          if [ -n "$LATEST_XCODE" ]; then
-            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
-          fi
-          xcodebuild -version
-          xcodebuild -showsdks
       - name: 读取版本号
         id: ver
         shell: bash
@@ -311,7 +302,7 @@ jobs:
         timeout-minutes: 8
         with:
           workspaces: src-tauri -> target
-          key: macos-xcode27
+          key: macos
       - name: 构建（Universal dmg）
         run: pnpm tauri build --target universal-apple-darwin
       - name: 收集产物
@@ -347,15 +338,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
-      - name: 切换至最新 Xcode 27 SDK
+      - name: 切换并校验 Xcode 27 SDK
         shell: bash
-        run: |
-          LATEST_XCODE="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -E '/Xcode_[0-9]+(\.[0-9]+)?\.app$' | sort -V | tail -1 || true)"
-          if [ -n "$LATEST_XCODE" ]; then
-            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
-          fi
-          xcodebuild -version
-          xcodebuild -showsdks
+        run: bash scripts/select-xcode-27.sh
       - name: 读取版本号
         id: ver
         shell: bash
