@@ -13,7 +13,7 @@
 ## 事实来源
 
 - 键与迁移：[`src/shared/storage/storage.ts`](../../src/shared/storage/storage.ts) 的 `STORAGE_KEYS`（`app`、`swipeEp`、
-  `theme`、`autoLine`、`locale`、`haptic`、`homePages`、`tagsCache`、`systemFont`、`sourceOrganization`）、`LEGACY_KEYS`、`StorageKey`、`readStorage()`；
+  `theme`、`autoLine`、`locale`、`haptic`、`homePages`、`tagsCache`、`sourceLibrary`、`sourceOrganization`、`sourceChecks`、`systemFont`）与 `readStorage()`（内部私有 `LEGACY_KEYS`、`StorageKey`）；
   系统字体切换见 [`src/shared/ui/systemFont.ts`](../../src/shared/ui/systemFont.ts)（`SYSTEM_FONT_CLASS`、`initSystemFont()`、`setSystemFont()`、`useSystemFont()`）。
 - 界面多语言：[`src/shared/i18n/index.ts`](../../src/shared/i18n/index.ts) 的 `Locale`、`DEFAULT_LOCALE`（`zh-CN`）、
   `LOCALE_OPTIONS`、`tr()`、`N_()`、`initLocale()`、`setLocale()`、`useLocale()`；按需加载词典
@@ -49,7 +49,7 @@
   `cache_stats`、`cache_clear`、`cache_set_limit`；[`src-tauri/src/cache.rs`](../../src-tauri/src/cache.rs) 的
   `LruCache`、`CacheStatsReport`、`CacheClearReport`、`bind()`、`set_limit_mb()`、`cache_stats()`、`clear_all()`、`safe_cache_types()`。
 - 账号同步与批量收藏回归：[`scripts/test-account-sync-empty-state.mjs`](../../scripts/test-account-sync-empty-state.mjs)，
-  由 `scripts/test-smoke.mjs` 的最后一项 `account-sync` 调用；界面未知态见
+  由 `scripts/test-smoke.mjs` 的 `account-sync` 套件调用（后接 `favorite-status-counts` 与 `i18n`）；界面未知态见
   [`src/features/account/Profile.tsx`](../../src/features/account/Profile.tsx) 的 `favoriteStateUnknown`。
 - 迁移回归：[`scripts/test-storage-migration.mjs`](../../scripts/test-storage-migration.mjs)、
   [`tests/storage-migration.tsx`](../../tests/storage-migration.tsx)。
@@ -58,7 +58,7 @@
 
 | 运行期键 | 旧键 | 内容 |
 | --- | --- | --- |
-| `hghubx_app_v1` | `hghub_app_v1` | 游客偏好、收藏、关注、观看记录、收藏已知集数基线（`favEpCounts`）、搜索历史、音量、`muteOnStartup`、`swipeEp`、`preferHevc`、`balanceVolume`、`fsIdleSecs`、`idleControlsTransparency`、`startupTab`、`ambientGlow`、画面增强和强度（`enhanceMode`／`enhanceStrength`）、`skipIntroSecs`、`skipOutroSecs`、`holdSlowEnabled`（旧版慢放偏好，仅保留兼容）、`oledGuard`、`playbackWheel`（Android 标准版播放轮盘的动作和宽度权重，旧记录使用默认布局）、`hiddenPlaybackButtons`（Android 手机画面控件隐藏列表，默认空） |
+| `hghubx_app_v1` | `hghub_app_v1` | 游客偏好、喜欢（`likes`/`postLikes`/`likeEpisodes`）、收藏（视频/`postFavs`）、关注、观看记录（含 `localHistory`）、收藏已知集数基线（`favEpCounts`）、搜索历史、音量、`muted`、`muteOnStartup`、`swipeEp`、`preferHevc`、`balanceVolume`、`fsIdleSecs`、`idleControlsTransparency`、`startupTab`、`ambientGlow`、画面增强和强度（`enhanceMode`／`enhanceStrength`）、`skipIntroSecs`、`skipOutroSecs`、`holdSlowEnabled`（旧版慢放偏好，仅保留兼容）、`oledGuard`、`playbackWheel`（Android 标准版播放轮盘的动作和宽度权重，旧记录使用默认布局）、`hiddenPlaybackButtons`（Android 手机画面控件隐藏列表，默认空） |
 | `hghubx_swipe_ep_v2` | `hghub_swipe_ep_v2` | 上下划切集的一次性迁移标记 |
 | `hghubx_theme` | `hghub_theme` | `light`/`dark`/`system` |
 | `hghubx_locale` | — | 界面语言偏好（`zh-CN`/`zh-TW`/`en`，默认 `zh-CN`） |
@@ -73,9 +73,13 @@
 | `hghubx_auto_line` | `hg.autoLine` | 自动选线开关 |
 | `hghubx_usage_agreement` | — | 使用协议版本与签署时间 |
 | `hghubx_mobile_hold_guide_v2` | — | 移动端「播放手势」引导已读标记；更新长按调速说明仍沿用本标记，已读用户不再弹出。旧版 `hghubx_mobile_hold_guide_v1` 原样保留，不作为本版已读 |
-| `hghubx_tv_display_v1` | `hghubx.tv.display.v1` | TV 端缩放、过扫描与减少动效设置 |
+| `hghubx_tv_display_v1` | `hghubx.tv.display.v1` | TV 端画面过扫描边距（`{ horizontal, top, bottom }`，`0–12`，映射为 `--tv-inset-*`） |
 | `hghubx_tv_playback_v1` | `hghubx-tv-playback-v1` | TV 端连播、倍速、编码、画面增强（`pictureEnhancement`，旧记录默认关闭）、跳过片头／片尾（`skipIntroSecs`／`skipOutroSecs`，`0–600` 秒）与 OLED 防烧屏（`oledGuard`）偏好 |
 | `hghubx_tv_pin_v1` | — | TV 端 4 位启动解锁 PIN 码开关与盐值摘要（不存明文密码） |
+| `hghubx_authors_cache_v1` | — | 创作者目录与关注列表本地缓存（`authorDirectory.ts`） |
+| `hghubx_discovery_cache_v1:`（前缀） | — | 发现／专题页按源与范围缓存的本地数据（`Discover.tsx`） |
+| `hghubx_hot_tags_cache_v1` | — | 搜索页热门标签本地缓存（`SearchTags.tsx`） |
+| `hghubx_tag_hint_dismissed_v1` | — | Feed 标签引导提示条已关闭标记（`useTagHint.ts`） |
 | `CONTENT_PREFERENCES_KEY` | — | 屏蔽标签、暂停过滤、隐藏无标签内容 |
 | `ACCOUNT_KEY` | — | 按 `[origin, user.id]` 分桶的账号本地副本 |
 | `CREDENTIAL_KEY`（`hghubx_credential_v1`） | — | 登录/注册成功时保存的 `{username, password, userId, origin}`，仅用于同账号 401 后的静默重登；无归属的旧值不用于重登 |
@@ -85,7 +89,7 @@
 或控件自己通过手势触发的反馈不会重复叠加，避免列表上下滑、底栏轻触和长按作者时误震。
 
 应用数据目录还保存 `session.json`（会话）、`line.json`（v2 线路）、`proxy.json`（代理）、
-`security.json`（严格模式）、`cache.json`（缓存上限档位，默认 `128` MB，`0` 表示无上限）和可选的 `playback-diagnostics.json`（诊断开关）；它们由 Rust
+`security.json`（严格模式）、`cache.json`（缓存上限档位，默认 `128` MB，`0` 表示无上限）、可选的 `playback-diagnostics.json`（诊断开关），以及视频源与 TV 同步数据 `sources/`、`lan_peers.json`（详见 [source-plugins.md](source-plugins.md)）；它们由 Rust
 对应的 `bind()`/`set()` 管理，不经过 `localStorage`。
 
 1. `readStorage(key)` 先读新键。新键存在时尝试删除对应旧键；删除失败只留到下次启动重试，不影响

@@ -21,9 +21,9 @@
   `base()`、`sync_base_for_source()`、`normalize_base()`。
 - 客户端与 DNS 固定：[`src-tauri/src/net/client.rs`](../../src-tauri/src/net/client.rs) 的
   `build_client()`、`ProxyRoute`、`client_key()`、`client_for_dns()`、`prefers_public_dns()`、
-  `mark_public_dns()`、`CLIENTS`、`CLIENT_TTL`、`refresh_client()`、`RequestScope`、`request_scope()`、
-  `refresh_media_scope()`、`system_proxy_fingerprint()`、`get()`、`get_with_dns()`；
-  `reqwest` 精简启用 `rustls-tls`、`system-proxy`、`socks`、`gzip`、`json`（不含 `brotli`/`charset`）。
+  `mark_public_dns()`、`refresh_client()`、`RequestScope`、`request_scope()`、
+  `refresh_media_scope()`、`system_proxy_fingerprint()`、`get()`、`get_with_dns()`（共享静态缓存 `CLIENTS`、`CLIENT_TTL` 定义于 [`src-tauri/src/net/mod.rs`](../../src-tauri/src/net/mod.rs)）；
+  `reqwest` 精简启用 `rustls-tls`、`system-proxy`、`socks`、`gzip`、`json`、`http2`（不含 `brotli`/`charset`）。
 - 代理配置：[`src-tauri/src/proxy.rs`](../../src-tauri/src/proxy.rs) 的 `Mode`、`Config`、
   `bind()`、`set()`、`normalize_proxy()`、`write_atomic()`；系统探测在
   [`src-tauri/src/net/proxy_env.rs`](../../src-tauri/src/net/proxy_env.rs) 的
@@ -78,8 +78,8 @@
    `ProxyRoute` 生成缓存键，并对同一键的并发建连通过 `CLIENT_BUILDING` 做单飞去重（避免 Key 与首片
    对同一新 CDN 域名重复触发 DNS 解析）。系统代理匹配器与 GNOME `gsettings` 探针各缓存 10 秒并在
    `refresh_client()` 时立即清空。直连严格模式下优先走系统 DNS（保障本机 FakeIP 毫秒返回），若 HTTPS
-   域名系统解析超过 900ms 未返回或快速失败，则并发竞速 AliDNS DoH，所有结果均经 `check_addresses_with_mode()`
-   完整校验后通过 `resolve_to_addrs()` 固定进客户端；有代理时跳过本地解析把域名交给代理。缓存 180 秒
+   域名系统解析超过 900ms 未返回或快速失败，则并发竞速 AliDNS DoH：系统 DNS 路径经 `resolve_target()` / `pinable_addresses()`
+   只保留可放行地址（丢弃 TUN 合成的 ULA 假地址），DoH 路径经 `check_addresses_with_mode()` 整体校验，最终通过 `resolve_to_addrs()` 固定进客户端；有代理时跳过本地解析把域名交给代理。缓存 180 秒
    （DoH 胜出时取 `min(180s, TTL)`），命中不延长 TTL，最多 64 项，配置/代理/安全模式变化会推进 generation 并清空。
 4. `get_with_dns()` 关闭自动重定向，最多跟 5 跳。每一跳都重新检查 scheme、主机/IP、DNS 和固定地址；
    `redirect_target_with_mode()` 拒绝跨协议降级、认证信息和非法目标。
@@ -145,7 +145,7 @@
 - 播放列表和分片缓存有上限；缓存键包含请求作用域（严格模式 + 媒体配置代次），旧配置的
   在途响应不能写进新作用域。
 - 失败读取不伪装成空数据：错误响应、HTML 落地页、缺少 `items/pagination` 都返回错误；
-  MacCMS 订阅适配器在返回非 JSON 网页或缺少 `list`/`class` 且业务 `code != 1` 时明确抛出错误（透传 `msg`），避免将禁搜/限流响应伪装为空列表，并对单 `url=` 包装地址把查询参数编码写入目标地址；媒体层 [`image.rs`](../../src-tauri/src/media/image.rs) 在加密分支前明确拒绝上游 2xx 空 body，对外返回 502/400，不返回 200 空 body。
+  MacCMS 订阅适配器在返回非 JSON 网页或缺少 `list`/`class` 且业务 `code != 1` 时明确抛出错误（透传 `msg`），避免将禁搜/限流响应伪装为空列表，并对单 `url=` 包装地址把查询参数编码写入目标地址；媒体层 [`image.rs`](../../src-tauri/src/media/image.rs) 在加密分支前明确拒绝上游 2xx 空 body，由 `media/mod.rs` 对外返回 `502`（`400` 仅用于缺少 `u=` 参数），不返回 200 空 body。
 - 日志不写 token、Cookie、代理认证、播放直链或查询参数；只记录固定操作名、主机/端口、
   资源编号、状态、耗时和脱敏错误类别。
 

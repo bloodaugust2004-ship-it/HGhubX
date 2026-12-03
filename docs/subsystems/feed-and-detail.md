@@ -34,7 +34,7 @@ Feed 负责列表播放页的条目位置、详情/帖子读取、标签门、�
   [`src/shared/model/store.tsx`](../../src/shared/model/store.tsx) 暴露的 `accountGeneration` 与
   [`src/shared/model/accountData.ts`](../../src/shared/model/accountData.ts) 的 `generation`；
   [`src/shared/model/contentPreferences.ts`](../../src/shared/model/contentPreferences.ts) 的 `blockReason`。
-- 切换视频源时，`lineEpoch` 在 `api.sourceState()` 返回新快照后与 `sourceState` 同批推进；`MainTabs` 以活动源 id 作为首页、搜索、分类的 `key`，切源后重新挂载。
+- 切换视频源时，`lineEpoch` 在 `api.sourceState()` 返回新快照后与 `sourceState` 同批推进；`MainTabs` 以活动源 id 作为首页、搜索、分类与「我的」（`Home`/`Search`/`Category`/`Profile`）的 `key`，切源后重新挂载。
 - 后端读取：[`src-tauri/src/api/feed.rs`](../../src-tauri/src/api/feed.rs)、
   [`src-tauri/src/api/video.rs`](../../src-tauri/src/api/video.rs)、
   [`src-tauri/src/api/interact.rs`](../../src-tauri/src/api/interact.rs)、
@@ -138,11 +138,11 @@ Feed 负责列表播放页的条目位置、详情/帖子读取、标签门、�
 - 图文帖子列表（[`src/features/posts/Posts.tsx`](../../src/features/posts/Posts.tsx) 的 `PostsPage`）先调用 `api.postCategories()` 获取可选帖子分类胶囊，过滤 `route === "all"` 或名为「全部」的伪分类，并在标准版图文帖子页隐藏「AI 原创」分栏，不影响其他视频分类。页头保留主标题，不显示加载统计副标题；只剩一个分类时直接展示内容，不渲染分栏栏位，多个分类仍可切换。加载和错误反馈仍在列表内。分类就绪后默认选中首个保留的分类，而不是全量列表；只有存在选中分类时才请求 `api_post_category(route, ...)`，不再调用 `api.posts()`。点击当前分类不会取消选中；列表滚动容器统一复用 [`src/shared/ui/hooks/useTabSwipe.ts`](../../src/shared/ui/hooks/useTabSwipe.ts) 支持触摸与鼠标横向滑动切换相邻分类（左滑下一个、右滑上一个），锁定主轴并抑制尾随 click，纵向滚动不受影响。数据和其他分栏名称由当前激活视频源提供，客户端不内置站点分类 slug 或网页解析器。
 - 分页列表（频道页、图文列表、专题/标签详情、关注/创作者作品与全局/栏目搜索）统一使用 [`src/shared/lib/useAutoLoadMore.ts`](../../src/shared/lib/useAutoLoadMore.ts)（`IntersectionObserver` + 滚动位置检查）在接近底部哨兵时自动加载下一页，正常态不再展示手动「加载更多」按钮；开启标签屏蔽时同样保持上滑自动加载，仅当连续 2 页过滤后均无可见条目（`AUTO_LOAD_EMPTY_PAGE_LIMIT = 2`）才暂停自动续载并显示手动「加载更多」兜底按钮，点击手动加载或调整筛选会重置计数。
   频道、图文列表、专题、标签、关注/创作者作品与全局/栏目搜索的「加载更多」共用次级按钮样式，保留各页的居中或通栏布局。
-- 视频卡片（[`src/shared/ui/cards.tsx`](../../src/shared/ui/cards.tsx) 的 `WaterfallCard` 与 `RowCard`）在海报左上角按「原创」「热播」「新片」（`new_at` 72 小时窗口）「完结」（`is_finished`）顺序显示角标，与右上角评分保持间距不遮挡；集数状态位于海报底部遮罩左侧（与播放量同排）：完结视频显示「全 N 集」（N 优先取 `total_episodes`，缺失时回退 `episode_count`），未完结仍显示现有的更新集数文案。「我的」页 `MediaCard` 不再重复显示绿色「已完结」封面标签，每张卡只保留一个左上角角标，并按当前分类切换：「未看完」中使用蓝色「未看 N 集」，「连载中」中使用「更新至 N 集」，「已完结」中使用「全 N 集」，`全部` 中按完结状态显示「更新至 N 集」或「全 N 集」；观看位置与进度继续由卡片左下角进度行表达。
+- 视频卡片（[`src/shared/ui/cards.tsx`](../../src/shared/ui/cards.tsx) 的 `WaterfallCard` 与 `RowCard`）在海报左上角按「原创」「热播」「新片」（`new_at` 72 小时窗口）顺序显示角标，与右上角评分保持间距不遮挡；集数与完结状态位于海报底部遮罩左侧（与播放量同排）：完结视频（`is_finished`）显示「全 N 集」（N 优先取 `total_episodes`，缺失时回退 `episode_count`）或「已完结」，未完结仍显示现有的更新集数文案。「我的」页 `MediaCard` 不再重复显示绿色「已完结」封面标签，每张卡只保留一个左上角角标，并按当前分类切换：「未看完」中使用蓝色「未看 N 集」，「连载中」中使用「更新至 N 集」，「已完结」中使用「全 N 集」，`全部` 中按完结状态显示「更新至 N 集」或「全 N 集」；观看位置与进度继续由卡片左下角进度行表达。
 - 封面备选回退（[`src/shared/api/api.ts`](../../src/shared/api/api.ts) 的 `coverCandidates`、[`src/shared/ui/ui.tsx`](../../src/shared/ui/ui.tsx) 的 `Img` 与 [`src/tv/ui.tsx`](../../src/tv/ui.tsx) 的 `TvCoverImg`）：视频源可在 `VideoCard`、`Detail`、`RankItem`、`Post`、`TopicCard` 返回可选 `cover_fallbacks` 数组；主地址加载失败时按序去重切换备选封面（无更多备选后标准版对末位候选再重试一次，全部失败才回退到占位），客户端与 Rust 壳不硬编码任何站点或 CDN 域名。
 - 标准版「我的」收藏与观看历史保持原有网格列数；滚动容器接近底部哨兵（提前 300px）时
   每次扩展 12 项，不再显示「加载更多」按钮。收藏页不再提供与下拉重复的「刷新收藏」按钮，下拉刷新提示块位于收藏列表区域顶部（`[data-favorite-refresh-region]`），手势触发限定在收藏列表区域内，资料卡区域下拉不触发刷新。
-- 标准版「我的 → 收藏 → 视频」默认显示全部收藏并保持收藏顺序（按添加顺序）；右上角单个筛选图标展开「观看状态」菜单，提供「未看完」「连载中」「已完结」三个可以重叠的分类：`未看完` 显示所有 `最新集数 - 已看到集数 > 0` 的收藏，不管它已完结还是连载中（例如 10 集完结视频看到第 2 集即显示「未看 8 集」，从未看过则从第 1 集起算）；`连载中` 显示所有未完结收藏，即使其中还有未看集数；`已完结` 显示所有已完结收藏。三者均按 `updated_at`/`last_ep_at`/`created_at` 的最新更新时间倒序，时间相同按原收藏顺序稳定排序；选择分类后菜单收起，筛选胶囊内显示当前分类与数量；再次点击胶囊只收起/展开菜单，不回退筛选。要回到默认「我的收藏 / 视频 / 全部收藏」，再次点击底部「我的」导航（与搜索 tab 的复位手势一致），同时回到页面顶部。「视频 N」「帖子 N」显示该类型收藏总数，菜单中的「未看完 N」「连载中 N」「已完结 N」显示当前分类计数（同一部可同时计入未看完与连载中/已完结），底部「已显示 X / Y 项本机记录」的 Y 跟随当前分类结果，因此与对应计数一致。进入收藏视频页后按每批最多 6 部渐进补齐全部收藏详情以统计分类，未知详情不会被猜成未完结、已完结或未看完；默认态详情加载失败时提示分类计数可能不完整，筛选态则提示筛选结果可能不完整。播放列表随之按当前筛选顺序传给 Feed；同一激活期间已刷新的条目不重复请求，旧卡片与观看断点保留，刷新失败不将旧集数当空数据，离开页面或切线后丢弃在途结果。
+- 标准版「我的 → 收藏 → 视频」默认显示全部收藏并保持收藏顺序（按添加顺序）；右上角单个筛选按钮展开「收藏筛选」菜单（`aria-label="收藏筛选"`），包含两个独立取交集的分组：「观看状态」（「不限」「未看完」「已看完」）与「连载状态」（「不限」「连载中」「已完结」），底部提供「完成」按钮。其中「未看完」匹配 `最新集数 - 已看到集数 > 0`（从未看过按第 1 集起算，显示「未看 N 集」）；「连载中」与「已完结」按作品完结状态区分。启用筛选后按 `updated_at`/`last_ep_at`/`created_at` 最新更新时间倒序，时间相同按原收藏顺序稳定排序；在菜单内切换选项后菜单保持展开以便组合选择，点击「完成」、再次点击筛选按钮或按 `Escape` 收起。存在激活筛选时胶囊显示「筛选 N」（激活维度数，完整摘要写入 `aria-label`）；可在菜单内把对应分组切回「不限」重置，或再次点击底部「我的」导航一键复位并回到页面顶部（与搜索 tab 复位手势一致）。「视频 N」显示当前观看状态筛选下的连载总数（`seriesCounts.all`），「帖子 N」显示帖子收藏总数，菜单各选项附带对应分组计数，底部「已显示 X / Y 项本机记录」的 Y 跟随当前组合筛选结果。进入收藏视频页后按每批最多 6 部渐进补齐全部收藏详情以统计分类，未知详情不会被猜成未完结、已完结或未看完；默认态详情加载失败时提示分类计数可能不完整，筛选态则提示筛选结果可能不完整。播放列表随之按当前筛选顺序传给 Feed；同一激活期间已刷新的条目不重复请求，旧卡片与观看断点保留，刷新失败不将旧集数当空数据，离开页面或切线后丢弃在途结果。
 - 图文详情（[`src/features/posts/Posts.tsx`](../../src/features/posts/Posts.tsx) 的
   `PostDetail`）区分「换帖子/账号」与「仅线路代次变化」：`hg:line-changed`/`hg:proxy-changed`
   （自动选线切换、保存代理）推进 `lineEpoch` 时，只有 `id`/`accountScope` 变化才清空重置；
@@ -193,8 +193,7 @@ pnpm test:post-flicker
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
-`test:smoke` 当前包含 `api-loading`、`channel-autoload-badges`、`storage-migration`、`line-selection`、
-`diagnostic-copy`、`ui-feedback`、`home-controls`、`duo-layout`、`account-sync` 与 `i18n`。账号切换期间批量取消收藏的
+`test:smoke`（完整清单见 `scripts/test-smoke.mjs`）覆盖 `api-loading`、`channel-autoload-badges`、`home-refresh-toast`、`storage-migration`、`line-selection`、`diagnostic-copy`、`ui-feedback`、`home-controls`、`playback-lock`、`mobile-orientation`、`duo-layout`、`picture-enhancement`、`playback-wheel`、`favorite-cache`、`cross-origin-redirect`、各类滑切/复位/排序/作者/标签/评论回归、`account-sync`、`favorite-status-counts` 与 `i18n`。账号切换期间批量取消收藏的
 fixture 位于 `scripts/test-account-sync-empty-state.mjs`；需要单独运行时可执行
 `node scripts/test-account-sync-empty-state.mjs`。浏览器 fixture 使用 mock Tauri IPC 且阻断外部请求，
 不能证明真实上游的正文结构或账号接口；真实接口变化需要另加网络隔离的 fixture 或手动验证。
