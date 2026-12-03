@@ -97,6 +97,7 @@
 | 2026-12-02 | Duo 真机半折未切换播控布局（#373） | 内屏完全展开有竖栏，坐姿半折时视频仍跨过折痕 | 窗口尺寸不必随折痕变化；WebKit 的分段与姿态接口未必启用，原生桥接也未提供折痕 | iOS 27.1 起观察 UIKit 活动折痕，按当前视口中的边界分隔播放与控件，完全展开时清空折痕 | [`src-tauri/src/ios_duo_fold.m`](../src-tauri/src/ios_duo_fold.m)、[`src/shared/lib/iosDuo.ts`](../src/shared/lib/iosDuo.ts)（常驻回归待核实） |
 | 2026-12-02 | Duo 快进后画面增强遮住视频新帧（#373） | 播放进度与声音继续，旧画面停留；Duo 模拟器关闭增强后恢复 | 增强画布没有在快进或输出落后时退回原画，细节增强首次分配目标时也可能覆盖输入纹理绑定 | 先露出原画，限制未完成的增强帧并确认结果仍跟得上播放；分配渲染目标后恢复输入纹理绑定 | [`SuperResolutionCanvas.tsx`](../src/features/playback/SuperResolutionCanvas.tsx)、[`detailUpscaler.ts`](../src/features/playback/detailUpscaler.ts)（常驻回归待核实） |
 | 2026-12-02 | 画面增强能出帧仍严重掉帧（#373） | 音画继续，但增强画面卡顿、抽帧或在原画与增强画面间跳动 | 固定 200 毫秒超时远长于常见视频的单帧间隔，重复试跑会反复更换显示层 | 以实际源帧节奏验证单遍增强持续输出，跟不上时停止本次播放的增强工作。复测需覆盖连续出帧与折叠，不能把首次显示当作流畅性 | [`PictureEnhancementCanvas.tsx`](../src/features/playback/PictureEnhancementCanvas.tsx)、[`scripts/test-playback.mjs`](../scripts/test-playback.mjs)（现有增强场景） |
+| 2026-12-03 | 启动加载收藏随收藏量线性变慢（#386） | 收藏越多冷启动进「我的」越慢，国内与代理都慢；首屏长时间只有加载动画 | 收藏 ID 已持久化，但详情卡片只存组件内存；筛选计数要求全量详情，冷启动按 6 条一批串行重拉全部收藏，耗时≈批次数×往返延迟 | 列表详情快照按 `sourceId` 落盘，冷启动先渲染快照再后台重验；快照只存卡片/筛选/续播字段并按当前列表裁剪，写入失败保留旧快照 | [`scripts/test-favorite-cache.mjs`](../scripts/test-favorite-cache.mjs)、[`src/shared/model/favoriteDetailCache.ts`](../src/shared/model/favoriteDetailCache.ts) |
 
 新回归的追加方式：
 

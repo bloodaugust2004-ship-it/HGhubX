@@ -7,6 +7,7 @@ import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
   unwatchedEpisodeCount, unwatchedNewEpisodes, type FavoriteSeriesFilter, type FavoriteWatchFilter,
 } from "../../shared/model/favoriteProgress";
+import { readFavoriteSnapshot, saveFavoriteSnapshot } from "../../shared/model/favoriteDetailCache";
 import { useStore } from "../../shared/model/store";
 import { Avatar, Empty, Modal } from "../../shared/ui/ui";
 import AppUpdateDot from "../../shared/ui/AppUpdateDot";
@@ -22,10 +23,14 @@ import TvQrSyncModal from "../settings/TvQrSyncModal";
 
 const FAVORITE_REFRESH_TOAST_TAG = "favorite-refresh";
 
-/* Account changes discard cached details synchronously, before another account can paint. */
+/* 详情按源分桶；切源整组件重挂载换桶。账号切换不重挂载：收藏/历史列表随 store 切换，
+ * 批量动作仍按 accountGeneration/actionRevision 快照校验（#386）。 */
 export default function Profile({ wide, active = true }: { wide: boolean; active?: boolean }) {
-  const { accountScope, lineEpoch } = useStore();
-  return <ProfileContent key={`${accountScope}:${lineEpoch}`} wide={wide} active={active} />;
+  const { activeSource, accountScope, lineEpoch } = useStore();
+  /* 详情按源分桶、与账号无关：boot 期间 guest→源桶认领不再整组件重挂载丢缓存（#386）。
+   * 登录账号变化（scope 前缀）或切线仍重挂载，批量动作与筛选状态按旧契约重置。 */
+  const scopePrefix = accountScope.slice(0, accountScope.lastIndexOf(":"));
+  return <ProfileContent key={`${activeSource?.id ?? "no-source"}:${scopePrefix}:${lineEpoch}`} wide={wide} active={active} />;
 }
 
 function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
@@ -35,8 +40,12 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     user, setLoginOpen, logout, history, favs, postFavs, favEpCounts,
     seedFavoriteEpisodes, ackFavoriteEpisodes, setCollected, toast,
     clearHistory, removeHistory, push, accountSync, syncAccount, accountGeneration,
-    capabilities, setTab: setAppTab,
+    capabilities, setTab: setAppTab, activeSource, sourceStateStatus,
   } = useStore();
+  const snapshotSourceId = activeSource?.id ?? null;
+  /* source_state 未返回时不启动 hydration：既避免用兼容模式的假 favs 白发请求，
+   * 也让快照在真实源就绪后的同一轮渲染里同步上屏（#386）。 */
+  const sourceReady = sourceStateStatus !== "loading";
   const [tab, setTab] = useState<"fav" | "history">("fav");
   const [scanOpen, setScanOpen] = useState(false);
   const [favKind, setFavKind] = useState<"video" | "post">("video");
@@ -46,6 +55,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const [scrolled, setScrolled] = useState(false);
   const filterMenuRef = useRef<HTMLDivElement>(null);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
+  /* 冷启动先用上次落盘的详情快照渲染，后台重验逐批覆盖（#386）。 */
   const [videoCache, setVideoCache] = useState<Record<number, Detail>>({});
   const videoCacheRef = useRef(videoCache);
   videoCacheRef.current = videoCache;
@@ -53,6 +63,20 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const [postCache, setPostCache] = useState<Record<number, Post>>({});
   const postCacheRef = useRef(postCache);
   postCacheRef.current = postCache;
+  /* 首挂载时 source_state 可能尚未返回（activeSource=null）。源就绪当轮直接把快照
+   * 合入渲染视图：卡片与重验请求同帧出现，不等任何 api_video 响应（#386）。
+   * 内存态（重验结果）优先于快照旧值。 */
+  const snapshotView = sourceReady && snapshotSourceId ? readFavoriteSnapshot(snapshotSourceId) : null;
+  const viewVideoCache = snapshotView && Object.keys(snapshotView.videos).length
+    ? { ...snapshotView.videos, ...videoCache } : videoCache;
+  const viewPostCache = snapshotView && Object.keys(snapshotView.posts).length
+    ? { ...snapshotView.posts, ...postCache } : postCache;
+  const keepSnapshot = () => ({
+    videoIds: [...favsRef.current, ...historyRef.current.map(row => row.id)],
+    postIds: postFavsRef.current,
+  });
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const [limits, setLimits] = useState({ favVideo: 12, favPost: 12, history: 12 });
   const scrollRef = useRef<HTMLDivElement>(null);
   const favRefreshRegionRef = useRef<HTMLDivElement>(null);
@@ -148,6 +172,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
           });
         }
         setPostCache((previous) => ({ ...previous, ...loaded }));
+        saveFavoriteSnapshot(snapshotSourceId, { posts: loaded }, keepSnapshot());
         setFailedIds(failedList);
         toast(tr("收藏已刷新"), "ok", FAVORITE_REFRESH_TOAST_TAG);
       } else {
@@ -176,6 +201,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             }
           });
           setVideoCache((previous) => ({ ...previous, ...loaded }));
+          saveFavoriteSnapshot(snapshotSourceId, { videos: loaded }, keepSnapshot());
         }
         setFailedIds(failedList);
         if (updatedShows > 0) {
@@ -442,15 +468,15 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     favoriteWatchState(detail, history.find(h => h.id === id));
   const filteredFavIds = useMemo(
     () => (refreshFavorites
-      ? filterFavoriteVideoIds(favs, videoCache, favFilter, favSeriesFilter, favoriteWatchStateOf)
+      ? filterFavoriteVideoIds(favs, viewVideoCache, favFilter, favSeriesFilter, favoriteWatchStateOf)
       : favs),
-    [refreshFavorites, favs, videoCache, favFilter, favSeriesFilter, history, favEpCounts],
+    [refreshFavorites, favs, viewVideoCache, favFilter, favSeriesFilter, history, favEpCounts],
   );
   const favoriteFilterData = useMemo(() => {
     const watchCounts = { all: 0, watching: 0, watched: 0 };
     const seriesCounts = { all: 0, ongoing: 0, finished: 0 };
     for (const id of favs) {
-      const detail = videoCache[id];
+      const detail = viewVideoCache[id];
       if (!detail) continue;
       const watch = favoriteWatchStateOf(id, detail);
       const series: "ongoing" | "finished" = detail.is_finished ? "finished" : "ongoing";
@@ -464,7 +490,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       }
     }
     return { watchCounts, seriesCounts };
-  }, [favs, videoCache, history, favEpCounts, favFilter, favSeriesFilter]);
+  }, [favs, viewVideoCache, history, favEpCounts, favFilter, favSeriesFilter]);
   const activeFavoriteFilterLabel = favFilter === "watching" ? tr("未看完")
     : favFilter === "watched" ? tr("已看完") : "";
   const activeFavoriteFilterCount = favFilter === "watching" ? favoriteFilterData.watchCounts.watching
@@ -481,8 +507,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const ids = tab === "history" ? history.map((h) => h.id) : showingPosts ? postFavs : filteredFavIds;
   const visibleIds = ids.slice(0, limits[limitKey]);
   const hasMore = visibleIds.length < ids.length;
-  const videoCards = !showingPosts ? visibleIds.map(id => videoCache[id]).filter((card): card is Detail => !!card) : [];
-  const postCards = showingPosts ? visibleIds.map(id => postCache[id]).filter((card): card is Post => !!card) : [];
+  const videoCards = !showingPosts ? visibleIds.map(id => viewVideoCache[id]).filter((card): card is Detail => !!card) : [];
+  const postCards = showingPosts ? visibleIds.map(id => viewPostCache[id]).filter((card): card is Post => !!card) : [];
   const cardsCount = showingPosts ? postCards.length : videoCards.length;
   const failed = failedIds.filter(id => visibleIds.includes(id));
   // Filter pills show live category counts, so every favorite detail is needed
@@ -491,7 +517,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const hydrateIds = filterNeedsAllDetails ? favs : visibleIds;
   const hydrateKey = hydrateIds.join(",");
   const filteringHydrating = filterNeedsAllDetails && loading
-    && favs.some(id => !videoCache[id] && !failedIds.includes(id));
+    && favs.some(id => !viewVideoCache[id] && !failedIds.includes(id));
   const filterFailedIds = filterNeedsAllDetails ? failedIds.filter(id => favs.includes(id)) : [];
   const filterEmpty = filterNeedsAllDetails && (favFilter !== "all" || favSeriesFilter !== "all")
     && favs.length > 0 && !loading && !filterFailedIds.length && filteredFavIds.length === 0;
@@ -506,7 +532,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     const toSeed: Record<number, number> = {};
     for (const id of favs) {
       if (favEpCounts[id] !== undefined) continue;
-      const detail = videoCache[id];
+      const detail = viewVideoCache[id];
       if (!detail) continue;
       const latest = detailEpisodeCount(detail);
       if (latest <= 0) continue;
@@ -514,12 +540,12 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       toSeed[id] = Math.max(1, latest - unwatched);
     }
     if (Object.keys(toSeed).length > 0) seedFavoriteEpisodes(toSeed);
-  }, [favs, videoCache, history, favEpCounts, seedFavoriteEpisodes]);
+  }, [favs, viewVideoCache, history, favEpCounts, seedFavoriteEpisodes]);
 
   useEffect(() => {
     // Keep validated favorite ids across tab switches; returning to Profile must
     // not revalidate every favorite. Pull-to-refresh clears this set explicitly.
-    if (!active) return;
+    if (!active || !sourceReady) return;
     let alive = true;
     const targetIds = filterNeedsAllDetails ? favs : visibleIds;
     const missing = showingPosts
@@ -539,6 +565,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             else failedList.push(missing[index]);
           });
           setPostCache(previous => ({ ...previous, ...loaded }));
+          saveFavoriteSnapshot(snapshotSourceId, { posts: loaded }, keepSnapshot());
           setFailedIds(failedList);
           setLoading(false);
         });
@@ -560,6 +587,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             } else if (!videoCacheRef.current[id]) failedList.push(id);
           });
           setVideoCache(previous => ({ ...previous, ...loaded }));
+          saveFavoriteSnapshot(snapshotSourceId, { videos: loaded }, keepSnapshot());
         }
         setFailedIds(failedList);
         setLoading(false);
@@ -567,7 +595,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     }
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, hydrateKey, tab, showingPosts, refreshFavorites, filterNeedsAllDetails, reload]);
+  }, [active, sourceReady, hydrateKey, tab, showingPosts, refreshFavorites, filterNeedsAllDetails, reload]);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -939,7 +967,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                       ackFavoriteEpisodes(c.id, latestCount);
                     }
                     const playableIds = ids.filter(id => {
-                      const cached = videoCache[id];
+                      const cached = viewVideoCache[id];
                       return !cached || !blockReason(cached.tags);
                     });
                     const targetIndex = Math.max(0, playableIds.indexOf(c.id));

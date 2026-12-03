@@ -31,6 +31,9 @@
   「我的」批量取消收藏协调与动作修订见 [`src/features/account/Profile.tsx`](../../src/features/account/Profile.tsx)；
   收藏观看进度与新集更新计算见
   [`src/shared/model/favoriteProgress.ts`](../../src/shared/model/favoriteProgress.ts)。
+- 收藏详情快照：[`src/shared/model/favoriteDetailCache.ts`](../../src/shared/model/favoriteDetailCache.ts) 的
+  `readFavoriteSnapshot()`、`saveFavoriteSnapshot()`；「我的」冷启动先用快照渲染卡片与筛选计数，
+  后台仍按 6 条一批重验全部收藏并节流写回（#386）。
 - 应用偏好：[`src/shared/model/store.tsx`](../../src/shared/model/store.tsx) 的 `Persist`、`DEFAULTS`、
   `normalizeHistory()`、`loadPersist()`、`readThemePreference()`、`LS`、
   `STORAGE_KEYS.theme`/`autoLine`。
@@ -65,6 +68,7 @@
 | `hghubx_source_library_v1` | — | 游客态按 `sourceId` 分桶隔离的本地喜欢、收藏、关注与观看历史（`version:1`；首次激活带旧游客数据时单次认领，不向其他源复制） |
 | `hghubx_source_organization_v1` | — | 标准版按 `sourceId` 保存置顶、个人备注和分组归属，以及本机的自定义分组（`version:1`） |
 | `hghubx_source_checks_v1` | — | 标准版按源 ID、版本和安装时间记录最近一次检测时间、结果、耗时及条目数（`version:1`） |
+| `hghubx_favorite_details_v1` | — | 「我的收藏」详情快照，按 `sourceId` 分桶（`version:1`，每源视频/帖子各最多 600 条、最多 8 个源）；只存卡片、筛选与续播所需的紧凑字段（标题、封面、标签、评分、集数、`episodes` 仅 `ep_num`、完结状态、更新时间），不落播放直链、简介、作者或账号互动态；写回按当前收藏与历史列表裁剪，写入失败保留上次快照 |
 | `hghubx_auto_line` | `hg.autoLine` | 自动选线开关 |
 | `hghubx_usage_agreement` | — | 使用协议版本与签署时间 |
 | `hghubx_mobile_hold_guide_v2` | — | 移动端「播放手势」引导已读标记；更新长按调速说明仍沿用本标记，已读用户不再弹出。旧版 `hghubx_mobile_hold_guide_v1` 原样保留，不作为本版已读 |
@@ -151,6 +155,12 @@
   不把线路事件描述为可中断其内部远端队列。
 - 收藏未知：初始/登录/失败同步 → `favoritesKnown=false` → “收藏状态未知”；
   成功返回 `favorite_video_ids`（即使为空）→ true → 才允许显示“还没有收藏”。
+- 收藏详情快照：冷启动挂载「我的」→ 等 `source_state` 就绪后按当前 `sourceId` 读快照 → 有则同帧
+  渲染卡片与筛选计数（不依赖任何 `api_video` 响应）→ 后台按 6 条一批重验全部收藏 → 每批合并进内存并节流写回（≥150ms，尾批定时器补写）。
+  无快照时行为与旧版一致（逐批加载）。重验失败的条目保留快照旧值继续展示；快照属源数据而非账号数据，
+  收藏归属仍由 `favorite_video_ids` 同步决定；`favoritesKnown=false` 时空收藏仍显示
+  “收藏状态未知”，快照不改变该门。`Profile` 的 key 为 `源id:账号scope前缀:lineEpoch`：boot 期间游客桶
+  认领（`guest` → `guest:源id`）不再重挂载丢缓存；登录账号变化、切源或切线仍重挂载并重置批量选择。
 - 清历史：确认 → 增加 `clearVersion`、取消定时上传 → 远端分批删除当前账号历史 →
   本地写空数组；账号切换或清除代次变化时丢弃旧结果。
 - 选择性删除历史：`removeHistory(ids)` 取消定时上传并等待当前同步/上传结束 → 读取远端历史，把选中
