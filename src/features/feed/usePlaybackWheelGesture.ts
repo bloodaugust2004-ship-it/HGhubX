@@ -30,6 +30,7 @@ type Session = {
   sectors: WheelSector[];
   video: HTMLVideoElement;
   selectedIndex: number | null;
+  pointerAngle: number | null;
   haptics: PlaybackWheelHaptics;
   lastPulse: number;
   adjustment?: Adjustment;
@@ -39,6 +40,7 @@ export type WheelDisplay = {
   sectors: WheelSector[];
   origin: HoldPoint;
   selectedIndex: number | null;
+  pointerAngle?: number | null;
   adjustment?: { action: WheelAction; value: string };
 };
 
@@ -89,9 +91,9 @@ export function usePlaybackWheelGesture(
     if (!config || !video || !handle?.isActive()) return false;
     const sectors = wheelSectors(config.slots);
     if (!sectors.length) return false;
-    const session: Session = { origin, sectors, video, selectedIndex: null, haptics: config.haptics, lastPulse: -Infinity };
+    const session: Session = { origin, sectors, video, selectedIndex: null, pointerAngle: null, haptics: config.haptics, lastPulse: -Infinity };
     current.current = session;
-    setDisplay({ origin, sectors, selectedIndex: null });
+    setDisplay({ origin, sectors, selectedIndex: null, pointerAngle: null });
     feedback(session, "medium");
     return true;
   };
@@ -102,14 +104,21 @@ export function usePlaybackWheelGesture(
     if (!session || !config) return;
     const { origin, sectors, video } = session;
     if (!session.adjustment) {
-      const sector = selectedSector(session, point);
+      const dx = point.x - origin.x;
+      const dy = point.y - origin.y;
+      const distance = Math.hypot(dx, dy);
+      const rawAngle = distance >= SELECT_DISTANCE ? Math.atan2(dx, -dy) * 180 / Math.PI : null;
+      const sector = rawAngle !== null ? wheelSectorAt(sectors, rawAngle) : undefined;
       const selectedIndex = sector?.index ?? null;
-      if (selectedIndex !== session.selectedIndex) {
+      const pointerAngle = rawAngle !== null ? Math.round(rawAngle / 2) * 2 : null;
+      if (selectedIndex !== session.selectedIndex || pointerAngle !== session.pointerAngle) {
+        const changedSector = selectedIndex !== session.selectedIndex;
         session.selectedIndex = selectedIndex;
-        setDisplay({ origin, sectors, selectedIndex });
-        if (sector) feedback(session, "tick");
+        session.pointerAngle = pointerAngle;
+        setDisplay({ origin, sectors, selectedIndex, pointerAngle });
+        if (changedSector && sector) feedback(session, "tick");
       }
-      if (!sector || Math.hypot(point.x - origin.x, point.y - origin.y) < ADJUST_DISTANCE) return;
+      if (!sector || distance < ADJUST_DISTANCE) return;
       switch (sector.action) {
         case "volume":
           session.adjustment = { action: "volume", value: video.muted ? 0 : video.volume, initial: video.volume, muted: video.muted, y: point.y };

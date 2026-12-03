@@ -32,6 +32,12 @@
   width: var(--wheel-size);
   height: var(--wheel-size);
   transform: translate(-50%, -50%);
+  animation: playback-wheel-pop .14s var(--motion-glide, ease-out) both;
+}
+
+@keyframes playback-wheel-pop {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.9); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
 
 .playback-wheel-dial-surface {
@@ -73,6 +79,7 @@
   stroke-width: .8;
   stroke-linejoin: round;
   fill-opacity: var(--wheel-glass-opacity, 1);
+  transition: fill .12s ease, stroke .12s ease, fill-opacity .12s ease;
 }
 
 .playback-wheel-sector[data-adjustment="true"] {
@@ -88,6 +95,35 @@
 
 .playback-wheel-sector[data-editable="true"] {
   cursor: pointer;
+}
+
+.playback-wheel-zone-arc {
+  fill: none;
+  stroke: var(--p-accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  opacity: .72;
+  pointer-events: none;
+  transition: stroke .12s ease, opacity .12s ease;
+}
+
+.playback-wheel-zone-arc[data-selected="true"] {
+  stroke: var(--p-on-primary);
+  opacity: .96;
+}
+
+.playback-wheel-boundary-line {
+  stroke: var(--p-accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.playback-wheel-pointer {
+  fill: var(--p-primary);
+  stroke: var(--p-on-primary);
+  stroke-width: 1.2;
+  pointer-events: none;
 }
 
 .playback-wheel-slot,
@@ -133,6 +169,17 @@
   border: 1px solid var(--glass-edge);
   border-radius: 50%;
   background: var(--glass-shine), var(--glass-bg-strong);
+  transition: border-color .12s ease;
+}
+
+.playback-wheel-center[data-active="true"]::before {
+  border-color: color-mix(in srgb, var(--p-primary) 55%, var(--glass-edge));
+}
+
+.playback-wheel-center strong {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
 }
 
 .playback-wheel-glyph {
@@ -186,4 +233,9 @@
   min-width: 0;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playback-wheel-dial { animation: none; }
+  .playback-wheel-sector, .playback-wheel-zone-arc, .playback-wheel-center::before { transition: none; }
 }

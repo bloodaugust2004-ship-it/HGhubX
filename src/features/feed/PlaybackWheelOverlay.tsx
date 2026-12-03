@@ -5,7 +5,7 @@ import type { WheelDisplay } from "./usePlaybackWheelGesture";
 
 type Props = WheelDisplay & { transparency?: number };
 
-export default function PlaybackWheelOverlay({ sectors, origin, selectedIndex, adjustment, transparency = 0 }: Props) {
+export default function PlaybackWheelOverlay({ sectors, origin, selectedIndex, pointerAngle, adjustment, transparency = 0 }: Props) {
   if (sectors.length === 0 && !adjustment) return null;
 
   const position = {
@@ -24,7 +24,7 @@ export default function PlaybackWheelOverlay({ sectors, origin, selectedIndex, a
       </div>
     ) : (
       <div className="playback-wheel-dial" role="status" aria-label={label}>
-        <PlaybackWheelDial sectors={sectors} selectedIndex={selectedIndex} transparency={transparency} />
+        <PlaybackWheelDial sectors={sectors} selectedIndex={selectedIndex} pointerAngle={pointerAngle} transparency={transparency} />
       </div>
     )}
   </div>;

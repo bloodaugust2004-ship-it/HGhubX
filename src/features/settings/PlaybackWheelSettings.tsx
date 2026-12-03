@@ -1,9 +1,9 @@
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { N_, tr } from "../../shared/i18n";
 import { getHapticLevel, triggerHaptic } from "../../shared/lib/haptics";
 import {
   DEFAULT_WHEEL_SLOTS, WHEEL_ACTIONS, resetWheelWidths, resizeWheelBoundary, wheelBoundaryBounds, wheelSectors, wheelSlotAngle,
-  type WheelAction, type WheelSector, type WheelSlot,
+  type WheelSector, type WheelSlot,
 } from "../../shared/model/playbackWheel";
 import {
   DEFAULT_WHEEL_TRANSPARENCY, MAX_WHEEL_TRANSPARENCY, type PlaybackWheelHaptics,
@@ -12,57 +12,19 @@ import { useStore } from "../../shared/model/store";
 import { IBoltF, IChevR, IClose } from "../../shared/ui/icons";
 import { Button, Input, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Sheet } from "../../shared/ui/ios/overlays";
-import PlaybackWheelDial, { wheelDialPoint, WHEEL_DIAL_VIEWBOX } from "../playback/PlaybackWheelDial";
+import PlaybackWheelDial, {
+  WHEEL_DIAL_VIEWBOX, WHEEL_MID_RADIUS, WHEEL_OUTER_RADIUS, wheelDialPoint,
+} from "../playback/PlaybackWheelDial";
 import { SourceSelect } from "./SourceSelect";
 import "../../styles/playback-wheel-settings.css";
 
 const DIRECTIONS = [N_("上"), N_("右上"), N_("右"), N_("右下"), N_("下"), N_("左下"), N_("左"), N_("左上")] as const;
-const DIRECTION_GLYPHS = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
-const DIRECTION_GRID = [7, 0, 1, 6, null, 2, 5, 4, 3] as const;
 const WHEEL_HAPTICS = [
   ["app", N_("跟随")], ["off", N_("关")], ["light", N_("轻")], ["medium", N_("中")], ["strong", N_("强")],
 ] as const satisfies readonly (readonly [PlaybackWheelHaptics, string])[];
 
-function actionLabel(action: WheelAction | null) {
-  const item = WHEEL_ACTIONS.find(entry => entry.id === action);
-  return item ? tr(item.label) : tr("留空");
-}
-
 function pointerAngle(event: PointerEvent, box: DOMRect) {
   return Math.atan2(event.clientX - box.left - box.width / 2, box.top + box.height / 2 - event.clientY) * 180 / Math.PI;
-}
-
-function DirectionGrid({ slots, index, onSelect }: {
-  slots: readonly WheelSlot[];
-  index: number;
-  onSelect: (index: number) => void;
-}) {
-  const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
-    const offset = ({ ArrowUp: -3, ArrowDown: 3, ArrowLeft: -1, ArrowRight: 1 } as Record<string, number>)[event.key];
-    if (!offset) return;
-    const cell = DIRECTION_GRID.findIndex(slot => slot === index);
-    let next = cell + offset;
-    if (DIRECTION_GRID[next] === null) next += offset;
-    const target = DIRECTION_GRID[next];
-    if (target == null || (Math.abs(offset) === 1 && Math.floor(next / 3) !== Math.floor(cell / 3))) return;
-    event.preventDefault();
-    onSelect(target);
-    event.currentTarget.querySelector<HTMLButtonElement>(`[data-direction="${target}"]`)?.focus();
-  };
-
-  return <div className="ios-wheel-settings-directions" role="group" aria-label={tr("轮盘方向")} onKeyDown={navigate}>
-    {DIRECTION_GRID.map((slotIndex, gridIndex) => {
-      if (slotIndex === null) return <span key="center" aria-hidden="true" />;
-      const action = slots[slotIndex]?.action ?? null;
-      return <Button variant="secondary" key={slotIndex} type="button"
-        aria-label={`${tr(DIRECTIONS[slotIndex])} · ${actionLabel(action)}`}
-        data-direction={slotIndex} data-empty={action === null || undefined}
-        aria-pressed={index === slotIndex} tabIndex={index === slotIndex ? 0 : -1}
-        style={{ gridColumn: gridIndex % 3 + 1, gridRow: Math.floor(gridIndex / 3) + 1 }}
-        onClick={() => onSelect(slotIndex)}>{DIRECTION_GLYPHS[slotIndex]}</Button>;
-    })}
-  </div>;
 }
 
 function WheelPreview({ slots, sectors, index, transparency, canResize, onSelect, onResize }: {
@@ -77,8 +39,9 @@ function WheelPreview({ slots, sectors, index, transparency, canResize, onSelect
   const dial = useRef<HTMLDivElement>(null);
   const drag = useRef<{ base: WheelSlot[]; index: number; pointer: number; box: DOMRect; lastAngle: number; delta: number } | null>(null);
   const selected = sectors.find(sector => sector.index === index);
-  const anchor = wheelDialPoint(wheelSlotAngle(index), 118);
-  const handle = selected && canResize ? wheelDialPoint(selected.end, 111) : null;
+  const boundaryAngle = selected && canResize ? selected.end : null;
+  const handle = boundaryAngle !== null ? wheelDialPoint(boundaryAngle, WHEEL_MID_RADIUS) : null;
+  const emptyRadius = sectors.length === 0 ? WHEEL_MID_RADIUS : WHEEL_OUTER_RADIUS - 3;
   const updateDrag = (event: PointerEvent<HTMLButtonElement>) => {
     const state = drag.current;
     if (!state || state.pointer !== event.pointerId) return;
@@ -94,15 +57,29 @@ function WheelPreview({ slots, sectors, index, transparency, canResize, onSelect
   };
 
   return <div className="ios-wheel-settings-preview">
-    <div className="ios-wheel-settings-dial" ref={dial}>
+    <div className="ios-wheel-settings-dial" ref={dial} role="group" aria-label={tr("轮盘方向")}>
       <PlaybackWheelDial sectors={sectors} selectedIndex={index} transparency={transparency} onSelect={onSelect}
-        center={!selected ? <span>{tr("留空")}</span> : undefined}
+        activeBoundaryAngle={boundaryAngle}
+        center={!selected ? <><strong>{tr(DIRECTIONS[index])}</strong><span>{tr("留空")}</span></> : undefined}
         decorations={
           <>
-            <span className="ios-wheel-settings-anchor" aria-hidden="true"
-              style={{ left: `${100 * anchor.x / WHEEL_DIAL_VIEWBOX}%`, top: `${100 * anchor.y / WHEEL_DIAL_VIEWBOX}%` }} />
-            {handle && <Button type="button" className="ios-wheel-settings-boundary" data-no-haptic tabIndex={-1} aria-hidden="true"
-              style={{ left: `${100 * handle.x / WHEEL_DIAL_VIEWBOX}%`, top: `${100 * handle.y / WHEEL_DIAL_VIEWBOX}%` }}
+            {slots.map((slot, slotIndex) => {
+              if (slot.action !== null) return null;
+              const point = wheelDialPoint(wheelSlotAngle(slotIndex), emptyRadius);
+              return <Button key={`empty-${slotIndex}`} type="button" className="ios-wheel-settings-empty"
+                aria-label={`${tr(DIRECTIONS[slotIndex])} · ${tr("留空")}`}
+                aria-pressed={index === slotIndex}
+                style={{ left: `${100 * point.x / WHEEL_DIAL_VIEWBOX}%`, top: `${100 * point.y / WHEEL_DIAL_VIEWBOX}%` }}
+                onClick={() => onSelect(slotIndex)}>
+                <span aria-hidden="true">+</span>
+              </Button>;
+            })}
+            {handle && boundaryAngle !== null && <Button type="button" className="ios-wheel-settings-boundary" data-no-haptic tabIndex={-1} aria-hidden="true"
+              style={{
+                left: `${100 * handle.x / WHEEL_DIAL_VIEWBOX}%`,
+                top: `${100 * handle.y / WHEEL_DIAL_VIEWBOX}%`,
+                "--boundary-angle": `${boundaryAngle}deg`,
+              } as CSSProperties}
               onPointerDown={event => {
                 if (!dial.current || drag.current || !event.isPrimary || event.button !== 0) return;
                 event.preventDefault();
@@ -188,7 +165,6 @@ export default function PlaybackWheelSettings() {
             </div>
           </div>
           <div className="ios-wheel-settings-fields">
-            <DirectionGrid slots={draft} index={index} onSelect={setIndex} />
             <div className="ios-wheel-settings-field">
               <div className="ios-settings-slider-heading">{tr(DIRECTIONS[index])}</div>
               <SourceSelect value={draft[index]?.action ?? ""} label={tr("轮盘动作")}
