@@ -137,6 +137,15 @@ async fn tcp_probe(addr: Option<SocketAddr>, timeout: Duration) -> Value {
     }
 }
 
+fn is_allowed_diag_origin(final_origin: &str, current_base: &str, allowed: &[String]) -> bool {
+    let matches_entry = |entry: &str| {
+        url::Url::parse(entry)
+            .ok()
+            .is_some_and(|u| u.origin().ascii_serialization().eq_ignore_ascii_case(final_origin))
+    };
+    matches_entry(current_base) || allowed.iter().any(|entry| matches_entry(entry))
+}
+
 /// HTTP 探测反映 App 实际请求路径；TCP 探测是独立 socket，不能据此覆盖 HTTP 结果。
 fn verdict(dns: &Value, tcp: &Value, http: &Value) -> (&'static str, String, Vec<String>) {
     let dns_err = dns.get("error").and_then(|v| v.as_str());
@@ -150,6 +159,26 @@ fn verdict(dns: &Value, tcp: &Value, http: &Value) -> (&'static str, String, Vec
         .get("proxy_configured")
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
+
+    if http.get("cross_origin_redirect").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let dest = http
+            .get("redirected_origin")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("其他域名");
+        let summary = match status {
+            Some(code) => format!("当前线路跳转到外部域名（{dest}，HTTP {code}），视频源请求会被拦截"),
+            None => format!("当前线路跳转到外部域名（{dest}），视频源请求会被拦截"),
+        };
+        return (
+            "cross_origin_redirect",
+            summary,
+            vec![
+                "该视频源域名可能已失效、更换新域名或被劫持跳转".into(),
+                "请切换线路、更新或更换其他可用视频源".into(),
+            ],
+        );
+    }
 
     // 实际 HTTP 响应优先；TCP 探测可能走不同路径（例如应用请求经 GNOME 代理）。
     if let Some(code @ 200..=399) = status {
@@ -555,12 +584,24 @@ pub async fn diagnose() -> Value {
     let proxy_configured = url::Url::parse(&cur)
         .ok()
         .is_some_and(|target| proxy_active(&target));
+    let mut allowed_origins = crate::source::active_origins();
+    allowed_origins.extend(crate::lines::trusted_mirrors_snapshot());
     let http = match get(&format!("{cur}/"), Duration::from_secs(20), None, None).await {
-        Ok(r) => json!({
-            "status": r.status().as_u16(),
-            "proxy_configured": proxy_configured,
-            "ms": started.elapsed().as_millis() as u64,
-        }),
+        Ok(r) => {
+            let final_origin = r.url().origin().ascii_serialization();
+            let cross_origin_redirect = !final_origin.is_empty()
+                && !is_allowed_diag_origin(&final_origin, &cur, &allowed_origins);
+            let mut report = json!({
+                "status": r.status().as_u16(),
+                "proxy_configured": proxy_configured,
+                "ms": started.elapsed().as_millis() as u64,
+            });
+            if cross_origin_redirect {
+                report["cross_origin_redirect"] = json!(true);
+                report["redirected_origin"] = json!(final_origin);
+            }
+            report
+        }
         Err(e) => json!({
             "kind": crate::playback_log::error_kind(&e),
             "error": e,

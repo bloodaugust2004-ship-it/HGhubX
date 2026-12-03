@@ -583,14 +583,19 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                 {checks.checkingIds.has(src.id) ? (
                   <div className="text-[13px] text-mut" role="status">{tr("检测中…")}</div>
                 ) : result && (
-                  <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[13px] px-2 py-1 rounded bg-s3" role="status">
-                    <span className={result.result === "passed" ? "text-mint" : "text-danger"}>
-                      {result.result === "passed" ? tr("测试通过 · {0}ms · {1} 条", result.ms, result.itemCount)
-                        : result.result === "unreachable" ? tr("本次未连通") : tr("本次检测未通过")}
-                    </span>
-                    <time className="text-mut" dateTime={new Date(result.checkedAt).toISOString()}>
-                      {new Date(result.checkedAt).toLocaleString(getLocale())}
-                    </time>
+                  <div className="space-y-0.5 text-[13px] px-2 py-1 rounded bg-s3" role="status">
+                    <div className="flex flex-wrap gap-x-2 gap-y-0.5">
+                      <span className={result.result === "passed" ? "text-mint" : "text-danger"}>
+                        {result.result === "passed" ? tr("测试通过 · {0}ms · {1} 条", result.ms, result.itemCount)
+                          : result.result === "unreachable" ? tr("本次未连通") : tr("本次检测未通过")}
+                      </span>
+                      <time className="text-mut" dateTime={new Date(result.checkedAt).toISOString()}>
+                        {new Date(result.checkedAt).toLocaleString(getLocale())}
+                      </time>
+                    </div>
+                    {result.result !== "passed" && result.reason && (
+                      <div className="text-[12px] text-mut break-words">{result.reason}</div>
+                    )}
                   </div>
                 )}
 

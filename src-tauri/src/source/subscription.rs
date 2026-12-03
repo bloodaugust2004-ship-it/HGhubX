@@ -555,6 +555,8 @@ fn short_probe_error(err: &str, prefix: &str) -> String {
         format!("{prefix}DNS 失败")
     } else if err.contains("超出上限") {
         format!("{prefix}响应过大")
+    } else if err.contains("重定向目标不在") {
+        format!("{prefix}跨域跳转")
     } else {
         format!("{prefix}不可达")
     }

@@ -33,7 +33,8 @@ const TIMEOUT_FAIL_RE = /\b(?:timed?\s*out|timeout|deadline has elapsed)\b|请�
 const DNS_FAIL_RE = /\b(?:dns error|failed to lookup|name or service not known|nodename nor servname|no such host|temporary failure in name resolution)\b|没有可用的\s*DNS|备用\s*DNS|DNS\s*解析/i;
 const TLS_FAIL_RE = /\b(?:tls|ssl|handshake|certificate|webpki|unknown issuer|unexpected eof while reading)\b|证书/i;
 const CONN_FAIL_RE = /\b(?:error sending request|error decoding response body|request or response body error|connection refused|connection reset|connection closed|broken pipe|network is unreachable|host is unreachable|channel closed|incomplete message|unexpected end of file|tcp connect error|client error \(connect\)|hyper::Error)\b/i;
-const SEC_POLICY_RE = /严格模式下仅允许|禁止访问普通内网|禁止访问本机|禁止访问应用内部协议|禁止\s*HTTPS\s*降级|目标域名未在视频源|重定向目标不在|目标地址含控制字符|目标只允许不带认证信息的/i;
+const SEC_POLICY_RE = /严格模式下仅允许|禁止访问普通内网|禁止访问本机|禁止访问应用内部协议|禁止\s*HTTPS\s*降级|目标域名未在视频源|目标地址含控制字符|目标只允许不带认证信息的/i;
+const CROSS_ORIGIN_REDIRECT_RE = /重定向目标不在/i;
 const REDIRECT_FAIL_RE = /重定向次数超|重定向已拒绝|重定向缺少|重定向异常终止/i;
 const SRC_TIMEOUT_RE = /视频源脚本执行超时/i;
 const SRC_UNSUPPORTED_RE = /当前视频源未实现该方法/i;
@@ -146,6 +147,16 @@ export function classifyApiError(rawError: unknown): ClassifiedApiError {
       code: "NET_CONN",
       message: formatErrorWithCode(tr("网络连接失败，请检查网络或切换线路"), "NET_CONN"),
       networkish: true,
+      status: null,
+      logSummary,
+    };
+  }
+
+  if (CROSS_ORIGIN_REDIRECT_RE.test(raw)) {
+    return {
+      code: "NET_REDIRECT",
+      message: formatErrorWithCode(tr("视频源跳转到未授权的外部域名，可能已失效、换域或被劫持，请更换或更新视频源"), "NET_REDIRECT"),
+      networkish: false,
       status: null,
       logSummary,
     };
