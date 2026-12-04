@@ -1093,6 +1093,18 @@ const en: Record<string, string> = {
   "最新版本已变化，请重新检查更新": "The latest version changed. Check again for updates.",
   "快退 10 秒": "Rewind 10 seconds",
   "快进 10 秒": "Forward 10 seconds",
+  "复制口令": "Copy Share Code",
+  "视频源口令已复制": "Source share code copied",
+  "视频源分享口令": "Source share code",
+  "自动复制未成功，可重试或在下方全选手动复制": "Auto-copy failed. Retry below or select all text to copy manually.",
+  "自动复制未成功，请手动复制": "Auto-copy failed; please copy manually",
+  "重试复制": "Retry Copy",
+  "复制失败，请选择口令文字手动复制": "Copy failed; select the share code text to copy manually",
+  "检测状态": "Check Status",
+  "检测未通过": "Check failed",
+  "检测通过": "Check passed",
+  "清理未通过（{0}）": "Clean Up Failed ({0})",
+  "仅未通过": "Failed Only",
 };
 
 export default en;
