@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { fmtTime } from "../../shared/api/api";
@@ -12,9 +12,11 @@ import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
 import { PanelSwipeArea } from "./PanelSwipeArea";
-import { DuoSeatedDeck } from "./DuoSeatedDeck";
+import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
+import PlaybackWheelOverlay from "./PlaybackWheelOverlay";
+import type { WheelDisplay } from "./usePlaybackWheelGesture";
 import {
   IBack, IBoltF, IClose, ICompress, IList, IPauseF, IPlayF, ISearch,
 } from "../../shared/ui/icons";
@@ -53,6 +55,7 @@ type Props = {
   setRate: Dispatch<SetStateAction<number>>;
   effRate: number;
   gestureCue: MobileGestureCue | null;
+  wheelDisplay?: WheelDisplay | null;
   lockedRate: number;
   onUnlockSpeed: () => void;
   muted: boolean;
@@ -80,6 +83,7 @@ type Props = {
   articleHtml: string;
   panel: FeedPanel;
   setPanel: Dispatch<SetStateAction<FeedPanel>>;
+  onSeatedDetailChange?: (open: boolean) => void;
   scrub: { pct: number; target: number } | null;
   barPct: number | null;
   onBarDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
@@ -88,7 +92,6 @@ type Props = {
   pickEp: (ep: number) => void;
   desktopNext: { disabled: boolean; title: string };
   onNext: () => void;
-  togglePip: () => Promise<void>;
   lockControls: () => void;
   toggleFull: () => void;
   exitFs: () => void;
@@ -103,15 +106,18 @@ type Props = {
 export function FeedPlayerShellChrome({
   videoRef, barRef, playbackClock,
   isDesktop, active, fs, idle, rotated, vpLandscape, theater, setTheater, fullscreen, controlsLocked,
-  paused, duration, rate, setRate, effRate, gestureCue, lockedRate, onUnlockSpeed,
+  paused, duration, rate, setRate, effRate, gestureCue, wheelDisplay, lockedRate, onUnlockSpeed,
   muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, portraitFit, setPortraitFit,
   playKey, curId, curEp, kind, meta, likeCount, collectCount, episodes, related,
-  follows, followPending, post, articleHtml, panel, setPanel,
+  follows, followPending, post, articleHtml, panel, setPanel, onSeatedDetailChange,
   scrub, barPct, onBarDown, onBarMove, onBarUp,
-  pickEp, desktopNext, onNext, togglePip, lockControls, toggleFull, exitFs,
+  pickEp, desktopNext, onNext, lockControls, toggleFull, exitFs,
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast,
 }: Omit<Props, "clean">) {
-  const { capabilities, lineEpoch, platform } = useStore();
+  const { capabilities, lineEpoch, platform, hiddenPlaybackButtons, playbackWheelTransparency } = useStore();
+  const customizableChrome = platform === "android" && !isDesktop;
+  const isHidden = (button: string) => customizableChrome
+    && hiddenPlaybackButtons.includes(button as typeof hiddenPlaybackButtons[number]);
   const duo = useIosDuoLayout(!isDesktop && platform === "ios");
   const duoSideDockCapable = !isDesktop && !fs && (duo.splitMode === "side-third" || duo.splitMode === "side-half");
   const openDockPanel = duoSideDockCapable && active && panel !== "more" ? panel : null;
@@ -133,6 +139,16 @@ export function FeedPlayerShellChrome({
     return () => window.clearTimeout(timeout);
   }, [active, dockScope, duoSideDockCapable, openDockPanel]);
   const duoSeatedActive = !isDesktop && !fs && active && duo.splitMode === "seated";
+  const [seatedTab, setSeatedTab] = useState<SeatedTab>("episodes");
+  const seatedDetailOpen = duoSeatedActive && seatedTab === "detail";
+  useEffect(() => {
+    onSeatedDetailChange?.(seatedDetailOpen);
+    return () => onSeatedDetailChange?.(false);
+  }, [seatedDetailOpen, onSeatedDetailChange]);
+  const canArticle = kind === "post" && !post?.video_url;
+  const hasMedia = kind === "video" || !!post?.video_url;
+  const requestedSeatedTab: SeatedTab | null = panel && panel !== "more" ? panel : null;
+  const clearPanel = useCallback(() => setPanel(null), [setPanel]);
   useLayoutEffect(() => {
     if (!duoDockedPanelOpen) return undefined;
     return registerOverlayBack(() => {
@@ -188,7 +204,6 @@ export function FeedPlayerShellChrome({
           onRate={(r) => { setRate(r); videoRef.current?.rate(r); }}
           onMute={() => setMuted((m) => !m)}
           onVolume={(v) => setVolume(v)}
-          onPip={togglePip}
           onLock={lockControls}
           onTheater={() => setTheater((v) => !v)}
           onFullscreen={toggleFull}
@@ -196,8 +211,10 @@ export function FeedPlayerShellChrome({
         />
       )}
 
-      {!isDesktop && active && !controlsLocked &&
-        <MobileGestureFeedback cue={gestureCue} lockedRate={lockedRate} onUnlock={onUnlockSpeed} />}
+      {!isDesktop && active && !controlsLocked && (!wheelDisplay || wheelDisplay.speedCue) &&
+        <MobileGestureFeedback cue={wheelDisplay?.speedCue ?? gestureCue} lockedRate={lockedRate} onUnlock={onUnlockSpeed} />}
+      {active && !controlsLocked && wheelDisplay && !wheelDisplay.speedCue &&
+        <PlaybackWheelOverlay {...wheelDisplay} transparency={playbackWheelTransparency} />}
 
       {/* 移动端全屏顶部/底部柔光渐变底衬（无 backdrop-filter，保证亮画面控件清晰且不闪烁） */}
       {!isDesktop && fs && !idle && (
@@ -283,13 +300,13 @@ export function FeedPlayerShellChrome({
             </Button>
             <PlaybackTime clock={playbackClock} duration={duration} padMinutes className="mobile-fs-time shrink-0 text-[12px] font-semibold hg-ink-2 tabular-nums" />
             <div className="ml-auto flex items-center gap-2 shrink-0">
-              {kind === "video" && capabilities.detail.episodes && episodes.length > 1 && (
+              {kind === "video" && capabilities.detail.episodes && episodes.length > 1 && !isHidden("episodePicker") && (
                 <Button onClick={() => setPanel("episodes")} aria-label={tr("选集")}
                   className="mobile-fs-pill hg-chip shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[12.5px] font-semibold hg-ink-2 pressable">
                   <IList size={15} /><span>{tr("选集")}</span>
                 </Button>
               )}
-              <Button
+              {!isHidden("rate") && <Button
                 aria-label={tr("切换倍速，当前 {0} 倍", effRate)}
                 onClick={() => {
                   onUnlockSpeed();
@@ -299,11 +316,11 @@ export function FeedPlayerShellChrome({
                 }}
                 className={`mobile-fs-pill shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
                 <IBoltF size={12} />{effRate}x
-              </Button>
-              <Button onClick={exitFs} aria-label={tr("退出全屏")}
+              </Button>}
+              {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("退出全屏")}
                 className="mobile-fs-exit mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
                 <ICompress size={17} />
-              </Button>
+              </Button>}
             </div>
           </div>
         </>
@@ -374,9 +391,15 @@ export function FeedPlayerShellChrome({
               onBarDown={onBarDown} onBarMove={onBarMove} onBarUp={onBarUp}
               canEpisodes={kind === "video" && capabilities.detail.episodes}
               canComments={capabilities.detail.comments}
+              canArticle={canArticle}
+              hasMedia={hasMedia}
+              requestedTab={requestedSeatedTab}
+              onRequestConsumed={clearPanel}
+              onTabChange={setSeatedTab}
               renderDetail={() => detailBody()}
-              renderEpisodes={() => <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />}
-              renderComments={() => <CommentsPanel videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />}
+              renderEpisodes={() => <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={clearPanel} />}
+              renderComments={() => <CommentsPanel bare videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={clearPanel} />}
+              renderArticle={() => <ArticlePanel bare title={meta.title} html={articleHtml} cover={meta.cover} hot={post?.hot} onClose={clearPanel} />}
             />
           )}
 

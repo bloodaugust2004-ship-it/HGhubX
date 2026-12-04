@@ -13,7 +13,7 @@
 ## 事实来源
 
 - 键与迁移：[`src/shared/storage/storage.ts`](../../src/shared/storage/storage.ts) 的 `STORAGE_KEYS`（`app`、`swipeEp`、
-  `theme`、`autoLine`、`locale`、`haptic`、`homePages`、`tagsCache`、`systemFont`、`sourceOrganization`）、`LEGACY_KEYS`、`StorageKey`、`readStorage()`；
+  `theme`、`autoLine`、`locale`、`haptic`、`homePages`、`tagsCache`、`sourceLibrary`、`sourceOrganization`、`sourceChecks`、`systemFont`）与 `readStorage()`（内部私有 `LEGACY_KEYS`、`StorageKey`）；
   系统字体切换见 [`src/shared/ui/systemFont.ts`](../../src/shared/ui/systemFont.ts)（`SYSTEM_FONT_CLASS`、`initSystemFont()`、`setSystemFont()`、`useSystemFont()`）。
 - 界面多语言：[`src/shared/i18n/index.ts`](../../src/shared/i18n/index.ts) 的 `Locale`、`DEFAULT_LOCALE`（`zh-CN`）、
   `LOCALE_OPTIONS`、`tr()`、`N_()`、`initLocale()`、`setLocale()`、`useLocale()`；按需加载词典
@@ -49,7 +49,7 @@
   `cache_stats`、`cache_clear`、`cache_set_limit`；[`src-tauri/src/cache.rs`](../../src-tauri/src/cache.rs) 的
   `LruCache`、`CacheStatsReport`、`CacheClearReport`、`bind()`、`set_limit_mb()`、`cache_stats()`、`clear_all()`、`safe_cache_types()`。
 - 账号同步与批量收藏回归：[`scripts/test-account-sync-empty-state.mjs`](../../scripts/test-account-sync-empty-state.mjs)，
-  由 `scripts/test-smoke.mjs` 的最后一项 `account-sync` 调用；界面未知态见
+  由 `scripts/test-smoke.mjs` 的 `account-sync` 套件调用（后接 `favorite-status-counts` 与 `i18n`）；界面未知态见
   [`src/features/account/Profile.tsx`](../../src/features/account/Profile.tsx) 的 `favoriteStateUnknown`。
 - 迁移回归：[`scripts/test-storage-migration.mjs`](../../scripts/test-storage-migration.mjs)、
   [`tests/storage-migration.tsx`](../../tests/storage-migration.tsx)。
@@ -58,7 +58,7 @@
 
 | 运行期键 | 旧键 | 内容 |
 | --- | --- | --- |
-| `hghubx_app_v1` | `hghub_app_v1` | 游客偏好、收藏、关注、观看记录、收藏已知集数基线（`favEpCounts`）、搜索历史、音量、`muteOnStartup`、`swipeEp`、`preferHevc`、`balanceVolume`、`fsIdleSecs`、`idleControlsTransparency`、`startupTab`、`ambientGlow`、画面增强和强度（`enhanceMode`／`enhanceStrength`）、`skipIntroSecs`、`skipOutroSecs`、`holdSlowEnabled`（旧版慢放偏好，仅保留兼容）、`oledGuard` |
+| `hghubx_app_v1` | `hghub_app_v1` | 游客偏好、喜欢（`likes`/`postLikes`/`likeEpisodes`）、收藏（视频/`postFavs`）、关注、观看记录（含 `localHistory`）、收藏已知集数基线（`favEpCounts`）、搜索历史、音量、`muted`、`muteOnStartup`、`swipeEp`、`preferHevc`、`balanceVolume`、`fsIdleSecs`、`idleControlsTransparency`、`startupTab`、`ambientGlow`、画面增强和强度（`enhanceMode`／`enhanceStrength`）、`skipIntroSecs`、`skipOutroSecs`、`holdSlowEnabled`（旧版慢放偏好，仅保留兼容）、`oledGuard`、`playbackWheel`（Android 标准版播放轮盘的动作和宽度权重，旧记录使用默认布局）、`hiddenPlaybackButtons`（Android 手机画面控件隐藏列表，默认空） |
 | `hghubx_swipe_ep_v2` | `hghub_swipe_ep_v2` | 上下划切集的一次性迁移标记 |
 | `hghubx_theme` | `hghub_theme` | `light`/`dark`/`system` |
 | `hghubx_locale` | — | 界面语言偏好（`zh-CN`/`zh-TW`/`en`，默认 `zh-CN`） |
@@ -68,14 +68,18 @@
 | `hghubx_tags_cache_v1` | — | 全部标签页按 `${sourceId}:${lineEpoch}` 缓存的已过滤非空标签目录（点击刷新强制重探；原值损坏时保留不覆盖） |
 | `hghubx_source_library_v1` | — | 游客态按 `sourceId` 分桶隔离的本地喜欢、收藏、关注与观看历史（`version:1`；首次激活带旧游客数据时单次认领，不向其他源复制） |
 | `hghubx_source_organization_v1` | — | 标准版按 `sourceId` 保存置顶、个人备注和分组归属，以及本机的自定义分组（`version:1`） |
-| `hghubx_source_checks_v1` | — | 标准版按源 ID、版本和安装时间记录最近一次检测时间、结果、耗时及条目数（`version:1`） |
+| `hghubx_source_checks_v1` | — | 标准版按源 ID、版本和安装时间记录最近一次检测时间、结果、耗时、条目数及归一化失败原因与 `reasonCode`（`version:1`） |
 | `hghubx_favorite_details_v1` | — | 「我的收藏」详情快照，按 `${encodeURIComponent(sourceId)}:${accountKey}`（`guest` 或 `user:${user.id}`）分桶隔离（`version:2`，每桶视频/帖子各最多 600 条、最多 16 个分桶）；只存卡片、筛选与续播所需的紧凑字段（标题、封面、标签、评分、集数、磁盘存 `ep_nums` 并在读取时还原 `episodes`、完结状态、更新时间），不落播放直链、简介、作者或账号互动态；按 `keep`（收藏优先、近期观看在后）顺序去重裁剪，尾批写入在 `pagehide` 或页面隐藏时同步落盘，写入失败保留上次快照 |
 | `hghubx_auto_line` | `hg.autoLine` | 自动选线开关 |
 | `hghubx_usage_agreement` | — | 使用协议版本与签署时间 |
 | `hghubx_mobile_hold_guide_v2` | — | 移动端「播放手势」引导已读标记；更新长按调速说明仍沿用本标记，已读用户不再弹出。旧版 `hghubx_mobile_hold_guide_v1` 原样保留，不作为本版已读 |
-| `hghubx_tv_display_v1` | `hghubx.tv.display.v1` | TV 端缩放、过扫描与减少动效设置 |
+| `hghubx_tv_display_v1` | `hghubx.tv.display.v1` | TV 端画面过扫描边距（`{ horizontal, top, bottom }`，`0–12`，映射为 `--tv-inset-*`） |
 | `hghubx_tv_playback_v1` | `hghubx-tv-playback-v1` | TV 端连播、倍速、编码、画面增强（`pictureEnhancement`，旧记录默认关闭）、跳过片头／片尾（`skipIntroSecs`／`skipOutroSecs`，`0–600` 秒）与 OLED 防烧屏（`oledGuard`）偏好 |
 | `hghubx_tv_pin_v1` | — | TV 端 4 位启动解锁 PIN 码开关与盐值摘要（不存明文密码） |
+| `hghubx_authors_cache_v1` | — | 创作者目录与关注列表本地缓存（`authorDirectory.ts`） |
+| `hghubx_discovery_cache_v1:`（前缀） | — | 发现／专题页按源与范围缓存的本地数据（`Discover.tsx`） |
+| `hghubx_hot_tags_cache_v1` | — | 搜索页热门标签本地缓存（`SearchTags.tsx`） |
+| `hghubx_tag_hint_dismissed_v1` | — | Feed 标签引导提示条已关闭标记（`useTagHint.ts`） |
 | `CONTENT_PREFERENCES_KEY` | — | 屏蔽标签、暂停过滤、隐藏无标签内容 |
 | `ACCOUNT_KEY` | — | 按 `[origin, user.id]` 分桶的账号本地副本 |
 | `CREDENTIAL_KEY`（`hghubx_credential_v1`） | — | 登录/注册成功时保存的 `{username, password, userId, origin}`，仅用于同账号 401 后的静默重登；无归属的旧值不用于重登 |
@@ -85,7 +89,7 @@
 或控件自己通过手势触发的反馈不会重复叠加，避免列表上下滑、底栏轻触和长按作者时误震。
 
 应用数据目录还保存 `session.json`（会话）、`line.json`（v2 线路）、`proxy.json`（代理）、
-`security.json`（严格模式）、`cache.json`（缓存上限档位，默认 `128` MB，`0` 表示无上限）和可选的 `playback-diagnostics.json`（诊断开关）；它们由 Rust
+`security.json`（严格模式）、`cache.json`（缓存上限档位，默认 `128` MB，`0` 表示无上限）、可选的 `playback-diagnostics.json`（诊断开关），以及视频源与 TV 同步数据 `sources/`、`lan_peers.json`（详见 [source-plugins.md](source-plugins.md)）；它们由 Rust
 对应的 `bind()`/`set()` 管理，不经过 `localStorage`。
 
 1. `readStorage(key)` 先读新键。新键存在时尝试删除对应旧键；删除失败只留到下次启动重试，不影响
@@ -98,8 +102,15 @@
    只接受 `home`/`search`/`category`/`profile`，缺失或非法回退 `home`；启动时以它初始化
    当前标签页，修改后下次启动生效（#180-1）。「设置 → 通用 → 启动时打开的页面」只显示标题
    与视频源支持的页面选项（「首页／搜索／分类／我的」），不另加副标题。
-   `fsIdleSecs` 继续沿用原键，应用于全屏与非全屏播放控件；
+   `hghubx_app_v1` 中 `enhanceMode`/`enhanceStrength` 与 `hghubx_tv_playback_v1` 中 `pictureEnhancement` 的 UI 开关在 `isLinuxWebKit` 上通过 `isPictureEnhanceSupported()` 隐藏，已写入本地存储的旧偏好值保留不删。
    `idleControlsTransparency` 保存淡化阶段的整数透明百分比（10–90，默认 60），旧记录缺字段时取默认。
+   `playbackWheel` 和 `playbackWheelLandscape` 分别保留竖屏、横屏每个方位的动作与权重；`playbackWheelSplit`（默认 `false`）
+   决定是否拆开分别设置：联动时横屏始终跟随竖屏（读取与写入都同步），拆开后才各自独立，没有横屏记录时沿用竖屏记录。
+   对没有 `playbackWheelSplit` 的旧记录，归一化后仍不同的横竖屏配置保持独立，不覆盖既有横屏布局。
+   手调分界还存顺时针相邻方位与角度，相邻方位变化后失效的分界会重新分配。旧 `holdRate` 转为 `rate`，保留方位、权重和有效边界；
+   已下架的 `episode`／`episodePrev`／`episodeNext`／`playPause` 按留空迁移；全部留空的布局仍然留空。轮盘独立偏好同样保存在 `hghubx_app_v1`：
+   `playbackWheelTransparency` 是 0–100 的整数百分比（默认 70）；`playbackWheelHaptics` 默认为 `app`，
+   也可设为 `off`、`light`、`medium`、`strong`，不修改应用全局反馈偏好。
 3. 主题偏好单独存 `STORAGE_KEYS.theme`（`light`/`dark`/`system`）。启动时先应用已保存主题，
    再根据 `prefers-color-scheme` 解析 `system`；解析结果不覆盖偏好本身。写主题失败只忽略，
    不阻塞界面。界面语言单独存 `STORAGE_KEYS.locale`（`zh-CN`/`zh-TW`/`en`），未保存或词典加载失败时
@@ -139,7 +150,7 @@
   删除分组只解除归属，不删除源、置顶或备注。置顶、备注和分组在同一源更新、回滚或移除后重新导入时保留，
   不上传账号，不随视频源推送到 TV。更新读取当前值并在写入成功后更新界面；读写失败保留原数据并提示。
 - 视频源检测：[`useSourceChecks.ts`](../../src/features/settings/useSourceChecks.ts) 在标准版面板打开后读取最近结果，
-  单次或批次结束时保存完成项。源的版本或安装时间改变后不展示旧结果。只保存结果与计数，不保存检测地址、
+  单次或批次结束时保存完成项。源的版本或安装时间改变后不展示旧结果。只保存结果、计数与归一化失败原因/`reasonCode`（兼容仅有 `reason` 的旧快照），不保存检测地址、
   上游原始错误或样本标题，不同步到其他设备；读写失败时保留本次内存结果并提示。
 - 账号：boot/restoreSession → `setUser()` → generation++ → 读取该 `[origin,id]` 的本地桶 →
   后台同步；失败保留旧数据，`sync.error` 展示错误，下一次 focus/online/visible 重试。

@@ -20,6 +20,7 @@ button[aria-checked=true]::before{content:'✓ ';color:var(--tv-accent)}
 button[aria-checked=true]:focus::before{color:#0a6f9e}
 button:active{transform:scale(.98)}
 [hidden]{display:none!important}
+.relative{position:relative}.isolate{isolation:isolate}.w-full{width:100%}.h-full{height:100%}
 h1,h2,h3,p{margin:0 0 .65rem}
 h1{font-size:1.56rem;line-height:1.25;font-weight:700;letter-spacing:.01em}
 h2{font-size:1.11rem;font-weight:600;letter-spacing:.02em;color:#e6e9ed}

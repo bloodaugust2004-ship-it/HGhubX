@@ -96,7 +96,7 @@
   `session::boot_credentials_visible()` 决定：严格模式下本进程镜像发现验证失败时，
   绑在当前线路的会话仍对前端可见（不报登出）；未绑当前线路的会话仍 fail closed 报登出。
 - 选择：手动点击 → `line_set`/`line_custom_set` → 校验 → 写临时文件 → rename →
-  更新内存 `BASE` → `refresh_client()` → 地址变化时清会话 → UI 收到 `hg:line-changed`。
+  更新内存 `BASE` → `refresh_client()` → `line_set` 在地址变化时经 `rebase_or_clear()` 保留两端可信的会话、否则清空，`line_custom_set` 无条件清空会话 → UI 收到 `hg:line-changed`。
 - 自动：`lines::health()` 探测前先刷新 HTTP 客户端以丢弃切换网络后的旧连接/DNS/代理缓存；
   `health.ok` → 重置失败计数并延长体检间隔；连续两次不健康 → `auto_pick`；
   有赢家 → 切换并回到 60 秒；all-down → 保持当前线路并 10 秒后重试。`online` 事件跳过冷却强制
@@ -121,8 +121,8 @@
   切到无效或未验证地址。
 - 单源检测只传入该安装包声明的默认地址和允许的 origin，不继承当前线路、运行期镜像或登录 token。
   `source_test` 沿用各源已有的列表方法；返回条目数组（包括有效空数组）才算通过。
-  沙箱执行与检测内的宿主请求共用 12 秒时限。网络错误标作「本次未连通」，其他异常标作「本次检测未通过」；
-  二者都不代表永久失效或所有线路不可用。
+  沙箱执行与检测内的宿主请求共用 12 秒时限。网络错误标作「本次未连通」，其他异常标作「本次检测未通过」，
+  卡片与 TV 端「测试」提示同时展示经 `classifyApiError()` 归一化后的简明原因（`useSourceChecks` 同步持久化可跨语言重译的 `reasonCode` 与兼容旧版的 `reason`）；`short_probe_error()` 优先于 `timeout`/`dns`/`响应体超出上限` 判定「重定向目标不在」为「跨域跳转」及重定向超限/缺头为「不可达」（三条片源流探测 `allowed_origins = None` 允许 CDN 重定向，不触发跨域跳转）；二者都不代表永久失效或所有线路不可用。
 - 自动选线不持久化“候选信任”。只有激活源 `discoverMirrors` 返回后才更新 `TRUSTED_MIRRORS`；
   持久化文件、探测结果和 UI 推荐都不能替代这一步。
 - 镜像未获信任导致的登录态不可用或自动重登失败不是网络错误：严格模式下未通过 `discoverMirrors`

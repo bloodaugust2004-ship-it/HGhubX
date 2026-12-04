@@ -1,6 +1,6 @@
 import { Button, SegmentedControl, Surface, TextArea } from "../../shared/ui/ios/controls";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, APP_VERSION, hostOf, isMobile, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
+import { api, APP_VERSION, hostOf, isMobile, isPictureEnhanceSupported, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
 import { useStore } from "../../shared/model/store";
 import { clearFavoriteSnapshots } from "../../shared/model/favoriteDetailCache";
 import { Modal, Toggle } from "../../shared/ui/ui";
@@ -25,14 +25,16 @@ import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
+import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
-import { IBack, IBoltF, IBroom, IChevR, ICompress, IClose, IFileText, IFilm, IFilter, IGlobe, IHeart, IInfo, ILink, ILockF, IMoon, IRefresh, IScan, IShare, ISpark, ISun, IVol, IVolMute, Logo } from "../../shared/ui/icons";
+import { IBack, IBoltF, IBroom, IChevR, ICompress, IClose, IFileText, IFilm, IFilter, IGlobe, IHeart, IInfo, ILink, ILockF, IMoon, IRefresh, IScan, ISettings, IShare, ISpark, ISun, IVol, IVolMute, Logo } from "../../shared/ui/icons";
 import { LOCALE_OPTIONS, N_, setLocale, tr, useLocale, type Locale } from "../../shared/i18n";
 import { setSystemFont, useSystemFont } from "../../shared/ui/systemFont";
 
 const SETTING_GROUP_TITLES = {
   general: N_("通用"),
   playback: N_("播放"),
+  controls: N_("播放控件"),
   content: N_("内容偏好"),
   sources: N_("视频源与连接"),
   storage: N_("存储与缓存"),
@@ -273,7 +275,7 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
               </div>
               <Toggle desktop on={preferHevc} onChange={setPreferHevc} label={tr("优先高清")} />
             </div>
-            <PictureEnhanceSetting />
+            {isPictureEnhanceSupported() && <PictureEnhanceSetting />}
             {isAmbientGlowSupported() && <div className="ios-settings-row">
               <span className="ios-setting-icon"><ISun size={16} /></span>
               <div className="flex-1 min-w-0">
@@ -300,6 +302,8 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
             </div>
             <IdleControlsSetting />
           </>)}
+
+          {platform === "android" && section("controls", <ISettings size={16} />, undefined, <PlaybackControlSettings />)}
 
           {section("content", <IFilter size={16} />, contentSummary, <ContentPreferencesSettings />)}
 

@@ -1,3 +1,4 @@
+import { isPictureEnhanceSupported } from "../../shared/api/api";
 import { Toggle } from "../../shared/ui/ui";
 import { SegmentedControl, Button } from "../../shared/ui/ios/controls";
 import { ISpark } from "../../shared/ui/icons";
@@ -6,6 +7,7 @@ import { ENHANCE_STRENGTHS, useStore, type EnhanceStrength } from "../../shared/
 
 export function PictureEnhanceSetting({ className = "" }: { className?: string }) {
   const { enhanceMode, setEnhanceMode, enhanceStrength, setEnhanceStrength } = useStore();
+  if (!isPictureEnhanceSupported()) return null;
   const on = enhanceMode === "detail";
   const labels: Record<EnhanceStrength, string> = {
     standard: tr("标准"),

@@ -21,6 +21,9 @@ const tests = [
   ["haptic-tap", "scripts/test-haptic-tap.mjs"],
   ["metric-sort", "scripts/test-metric-sort.mjs"],
   ["home-controls", "tests/test-home-controls.mjs"],
+  ["playback-lock", "scripts/test-playback-lock.mjs"],
+  ["mobile-orientation", "scripts/test-mobile-orientation.mjs"],
+  ["duo-layout", "scripts/test-duo-layout.mjs"],
   ["comments-autoload", "scripts/test-comments-autoload.mjs"],
   ["rank-swipe", "scripts/test-rank-swipe.mjs"],
   ["search-tab-swipe", "scripts/test-search-tab-swipe.mjs"],
@@ -31,7 +34,10 @@ const tests = [
   ["account-sync", "scripts/test-account-sync-empty-state.mjs"],
   ["favorite-status-counts", "scripts/test-favorite-status-counts.mjs"],
   ["favorite-cache", "scripts/test-favorite-cache.mjs"],
+  ["picture-enhancement", "scripts/test-picture-enhancement.mjs"],
+  ["playback-wheel", "scripts/test-playback-wheel.mjs"],
   ["i18n", "scripts/test-i18n.mjs"],
+  ["cross-origin-redirect", "scripts/test-cross-origin-redirect.mjs"],
 ];
 
 const failed = [];

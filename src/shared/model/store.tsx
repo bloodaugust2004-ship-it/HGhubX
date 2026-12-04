@@ -6,6 +6,8 @@ import { isStrictSecurity, setStrictSecurity as setHtmlStrictSecurity } from "..
 import type { User } from "../api/types";
 import { readStorage, STORAGE_KEYS } from "../storage/storage";
 import { pickGuestData, useAccountData, type GuestData } from "./accountData";
+import { DEFAULT_WHEEL_SLOTS, normalizePlaybackWheel, PLAYBACK_BUTTONS, type PlaybackButton, type WheelSlot } from "./playbackWheel";
+import { DEFAULT_WHEEL_TRANSPARENCY, normalizeWheelHaptics, normalizeWheelTransparency, type PlaybackWheelHaptics } from "./playbackWheelPreferences";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -127,6 +129,14 @@ type Persist = GuestData & {
   skipOutroSecs: number;
   /** Mobile long-press left-half slow motion (0.5x); default false = whole-screen fast hold. */
   holdSlowEnabled: boolean;
+  playbackWheel: WheelSlot[];
+  playbackWheelLandscape: WheelSlot[];
+  /** 横竖屏轮盘是否拆开分别设置；默认联动（横屏跟随竖屏）。 */
+  playbackWheelSplit: boolean;
+  playbackWheelTransparency: number;
+  playbackWheelHaptics: PlaybackWheelHaptics;
+  /** Android mobile Feed controls hidden from the on-screen chrome. */
+  hiddenPlaybackButtons: PlaybackButton[];
   /** OLED burn-in protection: pixel shift on static UI and dimming when paused/idle. */
   oledGuard: boolean;
 };
@@ -137,8 +147,15 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, playbackWheel: DEFAULT_WHEEL_SLOTS, playbackWheelLandscape: DEFAULT_WHEEL_SLOTS, playbackWheelSplit: false, hiddenPlaybackButtons: [], oledGuard: false,
+  playbackWheelTransparency: DEFAULT_WHEEL_TRANSPARENCY, playbackWheelHaptics: "app",
 };
+
+const playbackButtonIds = new Set<string>(PLAYBACK_BUTTONS.map(({ id }) => id));
+function normalizeHiddenPlaybackButtons(raw: unknown): PlaybackButton[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((value): value is PlaybackButton => typeof value === "string" && playbackButtonIds.has(value)))];
+}
 
 function clampSkipSecs(raw: unknown): number {
   const n = Number(raw);
@@ -188,7 +205,8 @@ function loadPersist(): Persist {
       try { localStorage.setItem(STORAGE_KEYS.swipeEp, "1"); } catch { /* ignore */ }
       return DEFAULTS;
     }
-    const p = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Persist>) };
+    const saved = JSON.parse(raw) as Partial<Persist> | null;
+    const p = { ...DEFAULTS, ...saved };
     // 只在启动时应用；本次使用中取消静音不会关闭此偏好。
     const muteOnStartup = p.muteOnStartup !== false;
     /* 1.2.9 起上下划默认就是切集。老配置里 swipeEp 存的 false 是当年的默认值，
@@ -209,9 +227,21 @@ function loadPersist(): Persist {
     const skipIntroSecs = clampSkipSecs(p.skipIntroSecs);
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
     const holdSlowEnabled = p.holdSlowEnabled === true;
+    const playbackWheel = normalizePlaybackWheel(p.playbackWheel);
+    const savedLandscape = Array.isArray(saved?.playbackWheelLandscape)
+      ? normalizePlaybackWheel(saved.playbackWheelLandscape)
+      : playbackWheel;
+    // Older installs could already edit both layouts independently.
+    const playbackWheelSplit = saved?.playbackWheelSplit === true || (
+      saved?.playbackWheelSplit === undefined && JSON.stringify(savedLandscape) !== JSON.stringify(playbackWheel)
+    );
+    const playbackWheelLandscape = playbackWheelSplit ? savedLandscape : playbackWheel;
+    const playbackWheelTransparency = normalizeWheelTransparency(p.playbackWheelTransparency);
+    const playbackWheelHaptics = normalizeWheelHaptics(p.playbackWheelHaptics);
+    const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
     const oledGuard = p.oledGuard === true;
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
-    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, oledGuard, history: normalizeHistory(p.history) };
+    return { ...p, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, playbackWheel, playbackWheelLandscape, playbackWheelSplit, playbackWheelTransparency, playbackWheelHaptics, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
   } catch {
     return DEFAULTS;
   }
@@ -301,6 +331,12 @@ type Store = {
   skipIntroSecs: number; setSkipIntroSecs: (secs: number) => void;
   skipOutroSecs: number; setSkipOutroSecs: (secs: number) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
+  playbackWheel: WheelSlot[]; setPlaybackWheel: (slots: WheelSlot[]) => void;
+  playbackWheelLandscape: WheelSlot[]; setPlaybackWheelLandscape: (slots: WheelSlot[]) => void;
+  playbackWheelSplit: boolean; setPlaybackWheelSplit: (split: boolean) => void;
+  playbackWheelTransparency: number; setPlaybackWheelTransparency: (value: number) => void;
+  playbackWheelHaptics: PlaybackWheelHaptics; setPlaybackWheelHaptics: (value: PlaybackWheelHaptics) => void;
+  hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
   oledGuard: boolean; setOledGuard: (on: boolean) => void;
   /** Test-only override for the super-resolution canvas size. */
   srTestScale: SuperResolutionTestScale; setSrTestScale: (scale: SuperResolutionTestScale) => void;
@@ -647,7 +683,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (sourceState === null) return;
     const nextId = activeSource?.id ?? null;
     if (prevSourceIdRef.current !== undefined && prevSourceIdRef.current !== nextId) {
-      setStack([]);
+      setStack((s) => {
+        const kept = s.filter((p) => p.kind === "settings");
+        return kept.length === s.length ? s : kept;
+      });
       // Run app_boot AFTER useLayoutEffect has updated guestSourceId & generation,
       // so setGuestSource cannot invalidate restoreSession when switching back to a logged-in source.
       readBootRef.current();
@@ -910,6 +949,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setHoldSlowEnabled = useCallback((on: boolean) => {
     setP((s) => ({ ...s, holdSlowEnabled: on }));
   }, []);
+  const setPlaybackWheel = useCallback((slots: WheelSlot[]) => {
+    const playbackWheel = normalizePlaybackWheel(slots);
+    // 联动时横屏跟随竖屏，保证两个方向默认且始终一致。
+    setP((s) => s.playbackWheelSplit ? { ...s, playbackWheel } : { ...s, playbackWheel, playbackWheelLandscape: playbackWheel });
+  }, []);
+  const setPlaybackWheelLandscape = useCallback((slots: WheelSlot[]) => {
+    const playbackWheelLandscape = normalizePlaybackWheel(slots);
+    setP((s) => s.playbackWheelSplit ? { ...s, playbackWheelLandscape } : { ...s, playbackWheel: playbackWheelLandscape, playbackWheelLandscape });
+  }, []);
+  const setPlaybackWheelSplit = useCallback((split: boolean) => {
+    setP((s) => {
+      if (split === s.playbackWheelSplit) return s;
+      // 拆开时以竖屏为起点复制一份横屏；合并时横屏回到竖屏。
+      return split
+        ? { ...s, playbackWheelSplit: true, playbackWheelLandscape: s.playbackWheel }
+        : { ...s, playbackWheelSplit: false, playbackWheelLandscape: s.playbackWheel };
+    });
+  }, []);
+  const setPlaybackWheelTransparency = useCallback((value: number) => {
+    const playbackWheelTransparency = normalizeWheelTransparency(value);
+    setP(previous => ({ ...previous, playbackWheelTransparency }));
+  }, []);
+  const setPlaybackWheelHaptics = useCallback((value: PlaybackWheelHaptics) => {
+    const playbackWheelHaptics = normalizeWheelHaptics(value);
+    setP(previous => ({ ...previous, playbackWheelHaptics }));
+  }, []);
+  const setHiddenPlaybackButtons = useCallback((buttons: PlaybackButton[]) => {
+    const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(buttons);
+    setP((s) => ({ ...s, hiddenPlaybackButtons }));
+  }, []);
   const setOledGuard = useCallback((on: boolean) => {
     setP((s) => ({ ...s, oledGuard: on }));
   }, []);
@@ -946,6 +1015,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     skipIntroSecs: p.skipIntroSecs, setSkipIntroSecs,
     skipOutroSecs: p.skipOutroSecs, setSkipOutroSecs,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
+    playbackWheel: p.playbackWheel, setPlaybackWheel,
+    playbackWheelLandscape: p.playbackWheelLandscape, setPlaybackWheelLandscape,
+    playbackWheelSplit: p.playbackWheelSplit, setPlaybackWheelSplit,
+    playbackWheelTransparency: p.playbackWheelTransparency, setPlaybackWheelTransparency,
+    playbackWheelHaptics: p.playbackWheelHaptics, setPlaybackWheelHaptics,
+    hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
     oledGuard: p.oledGuard, setOledGuard,
     srTestScale, setSrTestScale,
     srTestDetailGain, setSrTestDetailGain,
@@ -958,8 +1033,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     get toasts() { return toastList; }, toast, lineEpoch,
     sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState,
   }), [theme, themePreference, setTheme, tab, setTab, stack, push, openRootPage, pop, user, loginOpen, logout,
-    p, account, setIdleControlsTransparency,
-    setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setBalanceVolume, setFsIdleSecs, setStartupTab, setAmbientGlow, setEnhanceMode, setEnhanceStrength, setSkipIntroSecs, setSkipOutroSecs, setHoldSlowEnabled, setOledGuard, srTestScale, srTestDetailGain, srTestPortraitContrast, srTestDeblock, srTestGrain, srTestFaceMask, setVolume, addSearch, removeSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
+    p, account, setIdleControlsTransparency, setPlaybackWheelTransparency, setPlaybackWheelHaptics, setPlaybackWheelSplit,
+    setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setBalanceVolume, setFsIdleSecs, setStartupTab, setAmbientGlow, setEnhanceMode, setEnhanceStrength, setSkipIntroSecs, setSkipOutroSecs, setHoldSlowEnabled, setPlaybackWheel, setHiddenPlaybackButtons, setOledGuard, srTestScale, srTestDetailGain, srTestPortraitContrast, srTestDeblock, srTestGrain, srTestFaceMask, setVolume, addSearch, removeSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
     toast, lineEpoch, sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState, theater, setTheater, fs, setFs, clean, setClean, locked, setLocked]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

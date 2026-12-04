@@ -39,7 +39,7 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
   [`src/features/playback/mediaTransport.ts`](../../src/features/playback/mediaTransport.ts) 的
   `playbackSource()` 承担：按 `${LOCAL}/` 前缀与 `/hls`、`/seg` 路径识别已包装地址；桌面壳：
   [`src/app/shell/DesktopChrome.tsx`](../../src/app/shell/DesktopChrome.tsx) 的
-  `DesktopTitleBar`/`win-titlebar`、`DesktopRail`；移动壳见
+  `DesktopTitleBar`/`win-titlebar`、`DesktopRail`，以及 [`src/app/shell/ResizeHandles.tsx`](../../src/app/shell/ResizeHandles.tsx)；移动壳见
   [`src/app/App.tsx`](../../src/app/App.tsx) 的 `TabBar`/`MobileShell` 和
   [`src/shared/ui/ios/`](../../src/shared/ui/ios/)。
 
@@ -51,14 +51,13 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    inset，清零 content inset/offset，并在 80ms、350ms 再应用一次，避免首帧
    `viewport-fit=cover` 提交前的 47+34pt 空白带；运行期窗口尺寸或朝向变化（`nudge_frame = false`
    且 `frame != target_frame`）时单次直设 `view.setFrame(target_frame)`，不再执行 `-1pt` 缩高再恢复的二次布局，防止旋转或折叠切换瞬时撕裂；同时把窗口尺寸、非对称 `safeAreaInsets` 与（iOS 27+
-   经 `respondsToSelector:` 探测的）`verticalBarEdge` 同步给 `window.__HG_IOS_DUO__`，`request_orientation` 横屏请求掩码为 `UIInterfaceOrientationMaskLandscape`（`24`）。在 iOS 端由 [`iosDuo.ts`](../../src/shared/lib/iosDuo.ts) 先排除 iPad（含使用桌面网站标识的 iPad），再按原生窗口几何、`viewport.segments` 与屏幕比例识别 iPhone Duo。iPad 全屏或窄分屏均使用常规布局。
-   前端在尺寸变化时防抖调 `sync_ios_layout` 重同步边界。Duo 外屏竖屏／横屏、内屏展开与分屏时，悬浮玻璃导航居中嵌入对应侧边安全带（纯图标竖胶囊＋独立搜索圆钮，满屏铺底且不与 `--sar` 二次缩进），播放页点赞／收藏／评论／更多列同步嵌入该侧边安全带并置于竖向胶囊上方（内屏横屏同样保留数值计数与透明风格，外屏横屏维持 36px 紧凑图标）、锁屏／解锁按钮互换至原视频画布内侧锚点，内屏竖屏无侧边状态栏时回归底部横栏；Android `MainActivity` 通过 `__HG_ANDROID__.setOrientation` / `setImmersive` 与 `onConfigurationChanged` 同步系统方向、沉浸栏与安全区。
-   iOS 27.1 起，[`ios_duo_fold.m`](../../src-tauri/src/ios_duo_fold.m) 用贴合 WKWebView 的透明观察视图在约束更新时读取 UIKit 的活动折痕区域。
-   只把横贯当前视口的折痕及两侧边界传给前端，窗口尺寸不变也能更新。完全展开时清空原生折痕；
-   无原生支持时沿用 WebKit 的视口分段与原有尺寸判断。
+   经 `respondsToSelector:` 探测的）`verticalBarEdge` 同步给 `window.__HG_IOS_DUO__`（窗口原点经 `convertRect:toCoordinateSpace:` 换算到 `screen.coordinateSpace()`，确保 Split View 右半屏获得真实屏幕横坐标），`request_orientation` 横屏请求掩码为 `UIInterfaceOrientationMaskLandscape`（`24`）。在 iOS 端由 [`iosDuo.ts`](../../src/shared/lib/iosDuo.ts) 先排除 iPad（含使用桌面网站标识的 iPad），再按原生窗口中心点与 `0.85` 分屏宽度阈值（缺 `winX` 时回退非对称安全区）、`viewport.segments` 与屏幕比例识别 iPhone Duo。iPad 全屏或窄分屏均使用常规布局。
+   前端在尺寸变化时防抖调 `sync_ios_layout` 重同步边界；`useIosDuoLayout` 在订阅与事件阶段同步快照而不于渲染期改写单例状态，`useIosDuoRootSync` 仅跟踪并清理 Duo 自写 `--native-sa*`，避免在非 Duo 或未激活态误删 Android 注入的系统安全区变量。Duo 外屏竖屏／横屏、内屏展开与分屏时，悬浮玻璃导航居中嵌入对应侧边安全带（纯图标竖胶囊＋独立搜索圆钮，满屏铺底且不与 `--sar` 二次缩进；浅色模式选中胶囊样式仅限左右竖栏 `data-ios-duo-bar-edge="right"|"left"`，不泄漏至常规底栏；选中「搜索」时竖栏保持首页图标空心；粗指针外屏横屏与竖栏按钮以高优先级逻辑尺寸规则锁定 `36px`/`40px`/`42px`），播放页点赞／收藏／评论／更多列同步嵌入该侧边安全带并置于竖向胶囊上方（内屏横屏同样保留数值计数与透明风格，外屏横屏维持 36px 紧凑图标）、锁屏／解锁按钮互换至原视频画布内侧锚点，停靠右侧面板时 `.feed-mobile-top-tools` 保留在 `inert={controlsLocked}` 之外并按 `--duo-panel-w + --duo-hinge-gap` 对齐左侧舞台右上角，同时左侧舞台 `.feed-left-stage` 置 `--feed-sar: 0px` 消除重复安全区扣除（不影响 `.duo-dock-inner`）；坐姿半折（`inner-seated`）在 [`App.tsx`](../../src/app/App.tsx) 仅当首页 [`DuoSeatedDeck`](../../src/features/feed/DuoSeatedDeck.tsx) 实际挂载时隐藏底栏与归零 `bottomInset`，首页加载／空态／报错／被屏蔽期间保持底栏可切换；内屏竖屏无侧边状态栏时回归底部横栏；Android `MainActivity` 通过 `__HG_ANDROID__.setOrientation` / `setImmersive` 与 `onConfigurationChanged` 同步系统方向、沉浸栏与安全区。
+   iOS 27.1 起，[`ios_duo_fold.m`](../../src-tauri/src/ios_duo_fold.m) 用贴合 WKWebView 的透明观察视图在 `publishFold:` 中于空边界／空窗口检查之前无条件读取 `reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind` 注册 UIKit 约束失效观察，再读取并发布横贯当前视口的折痕与两侧边界。
+   窗口尺寸不变也能更新。完全展开时清空原生折痕；无原生支持时沿用 WebKit 的视口分段与原有尺寸判断。
 2. 默认关闭 WKWebView 的文本交互和链接预览，消除长按快进时的系统放大镜/预览；输入框聚焦时
    前端调 `set_text_interaction(true)`，失焦再关闭。这个开关是 UIKit 级别的，不能用 CSS 替代。
-3. `VideoSurface` 在 iOS 上不使用 `hg://`，而是先调 `media_http_origin()`。后端在第一次请求时
+3. `VideoSurface` 在 iOS 上不使用 `hg://`，而是先调 `media_http_origin()`，并在 `connectNativeMedia` 赋值 `video.src` 前设置 `crossOrigin="anonymous"`（与 `ios_media_http` 的 CORS 校验/响应头配合支持 WebGL 采样）。后端在第一次请求时
    绑定 `127.0.0.1:0`，生成 32 字节随机 capability，返回
    `http://127.0.0.1:<port>/<capability>`；URL 必须带这个前缀，Host 必须精确等于该端口，
    只接受 `GET/HEAD`、`/hls`、`/seg`。最多 24 个连接、16 KiB 头和 64 个 header，读头 5 秒、
@@ -93,15 +92,14 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    Windows `ContainsFullScreenElementChanged` 行为）。`media::LOCAL_ORIGIN` 在这里等于
    `http://127.0.0.1:17650`，与前端 `LOCAL` 必须同步修改。
 4. Linux bundling 发布 deb 与 rpm，依赖 GStreamer base/good/bad/ugly/libav/vaapi 和
-   `intel-media-va-driver`。
+   `intel-media-va-driver`。`isPictureEnhanceSupported()` 与 `isAmbientGlowSupported()` 在 `isLinuxWebKit` 上均返回 `false`，设置页隐藏对应开关且 `<video>` 不加 `crossOrigin`（保留已保存偏好不删除）。
 
 ### Windows
 
 1. `tauri.conf.json` 的窗口 `decorations:false`，前端 `DesktopChrome` 用
-   `data-tauri-drag-region` 提供标题栏；`ResizeHandles` 只在 Windows/Linux 渲染。
+   `data-tauri-drag-region` 提供标题栏；[`ResizeHandles.tsx`](../../src/app/shell/ResizeHandles.tsx) 由 `App.tsx` 挂载，只在 Windows/Linux 渲染。
 2. 媒体 `LOCAL_ORIGIN` 是 `http://hg.localhost`（Tauri 自定义协议在 Windows WebView2 上的
-   形态）。`http://hg.localhost` 和其他 `*.localhost` 在导航守卫里被当作进程内地址，但后端
-   仍按严格模式做 SSRF 校验。
+   形态）。导航守卫仅将精确匹配的 `tauri.localhost`、`hg.localhost`、`ipc.localhost`（`network_policy::is_internal_webview_host`）当作进程内地址（不放行泛 `*.localhost`），后端仍按严格模式做 SSRF 校验。
 3. 系统代理判断读 `HKCU\...\Internet Settings` 的 `ProxyEnable`/`ProxyServer`；真正的代理
    读取交给 reqwest 的 `system-proxy`。`system_proxy_fingerprint()` 把注册表值纳入媒体配置代次，
    代理软件开关后不会复用旧客户端。PAC 不支持。
@@ -128,8 +126,8 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
 
 ### Android
 
-1. 自定义协议在 Android WebView 中表现为 `http://hg.localhost`，导航守卫显式放行
-   `*.localhost`；这只是在拦截自定义协议时可能产生的进程内地址，不是外网导航。
+1. 自定义协议在 Android WebView 中表现为 `http://hg.localhost`，导航守卫仅显式放行
+   `tauri.localhost`、`hg.localhost`、`ipc.localhost` 三个进程内主机名；这只是在拦截自定义协议时产生的进程内地址，不是外网导航。
 2. 严格模式下，部分 Android WebView 对 `hg://` 拦截请求不给 `Origin`（或空串/`"null"`）。
    `lib.rs` 的 `origin_ok` 允许这三种情况进入 `media::handle`，但 handler 只接受
    `/img`、`/hls`、`/seg` 且后端仍做目标地址策略校验；缺 Origin 不等于开放代理。
@@ -155,7 +153,7 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    `TvAppBridge`，在 UI 线程执行 `moveTaskToBack(true)`），仅在非 Android 或无桥接时回退
    `plugin:app|exit`；由此避免 Tauri `AppPlugin.exit` 调 `activity.finishAffinity()` 后，旧
    `MainActivity` 延迟 `onDestroy()` 结束 `tao` 事件循环并触发 `std::process::exit(0)`，把用户紧接着
-   重新点开的新前台 `MainActivity` 一并杀掉。
+   重新点开的新前台 `MainActivity` 一并杀掉。标准版 `AppBridge.setOrientation(false)` 在切回竖屏时通过 `OrientationEventListener` 等待满 `450ms` 且物理朝向回到竖直竖屏（`orientation <= 35 || orientation >= 325`）或平放／未知朝向（`ORIENTATION_UNKNOWN`）后恢复 `SCREEN_ORIENTATION_UNSPECIFIED`（无法探测传感器时退回 450ms 延时，旧 token 计时器与监听不干扰新会话，并于 `setOrientation(true)`、待竖屏态 `onStop()` 及 `onDestroy()` 清理监听并避免离场锁死方向）；[`scripts/patch-android-splash.mjs`](../../scripts/patch-android-splash.mjs) 的 `previousPatchedHashes` 同步保留既有版本的真实求值模板摘要以便无损升级。
 6. 老 WebView（Chromium 66 车机/电视、旧 iOS WKWebView）启动支持分三层：
    `index.html` 内嵌 ES5 启动看门狗（模块图之外的 error/unhandledrejection 监听 +
    15s 超时，失败渲染可复制诊断的 `#hg-startup-error` 面板）；`src/legacyRuntime.ts`
@@ -199,27 +197,34 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
    `HGhubXTvInstaller.installCachedUpdate()`，Android 8.0+ 未授权时跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`
    并在 `onResume` 返回后自动调起系统安装器。前端状态与交互见 [`src/tv/updater.ts`](../../src/tv/updater.ts)、
    [`src/tv/TvApp.tsx`](../../src/tv/TvApp.tsx) 与 [`src/tv/SettingsPage.tsx`](../../src/tv/SettingsPage.tsx)「关于」分组。
+11. Android 标准版从文件管理器接收 JSON 视频源或订阅文件：Manifest 声明 `application/json`、
+   `text/json`、`application/*+json` 的 `VIEW` 与单文件 `SEND`，使用系统授予的临时读取权限，
+   不申请存储权限。[`SourceFileImports.kt`](../../src-tauri/android/SourceFileImports.kt) 在后台读取，
+   拒绝超过 512 KB 的内容，去除 UTF-8 BOM，只接受顶层 JSON 对象；
+   [`scripts/patch-android-splash.mjs`](../../scripts/patch-android-splash.mjs) 把接收器写入生成的
+   `MainActivity`，`onCreate`/`onNewIntent` 都登记。原生按进程保存待处理队列，前端经
+   `__HG_SOURCE_IMPORT__.peek()`/`ack(id)` 拉取并在确认完成时消费；文件内容不放进
+   `evaluateJavascript`。Activity 重建后同一 Intent 不重复登记，新打开的文件生成新 ID。
 
 ### HarmonyOS（自签版）
 
 1. Rust 侧通过 `#[cfg(all(target_os = "linux", not(target_env = "ohos")))]` 排除桌面 WebKitGTK、GStreamer loopback、GNOME `gsettings` 代理与桌面深链/单实例依赖，通过 `#[cfg_attr(target_env = "ohos", tauri::ohos::entry_point)]` 注册入口并在 `api/update.rs` 的 `open_url` 中 `await` 异步 opener；媒体 `LOCAL_ORIGIN` 与前端 `LOCAL` 对齐为 `hg://localhost`，更新检查 `asset_rank` 匹配 `.hap`。在 `src-tauri/src/lib.rs` 中注册 `OpenHarmonyApp::on_back_press_intercept`，并经 `set_back_intercept` 命令按前端导航/弹层状态动态开关拦截：有弹窗、全屏、子页或非首页时拦截并向 WebView 派发 `hg:ohos-back`，位于首页根层级且无覆层时返回 `false` 交回鸿蒙系统退后台。
-2. 前端 `src/shared/api/api.ts` 按 `OpenHarmony|HarmonyOS|ArkWeb` 识别 `isHarmony` / `platform = "harmony"`，手持设备共用移动端触屏界面，且首启协议页隐藏退出按钮（与 iOS 一致）；`src/shared/lib/back.ts` 统一订阅 Android `app:back-button` 与 HarmonyOS `hg:ohos-back`，同时移动壳所有非 `feed` 子页与无源设置页经 `useEdgeSwipeBack` 支持左缘右滑跟手返回；启用时该层带 `data-edge-back-active`，页内 `useTabSwipe` 在其左缘 36px 热区内起手时让出手势，避免返回与切换分类同时触发，且拖动锁定时临时为紧邻下层的 `.ios-layer-hidden` 节点附加 `data-edge-reveal` 露出上一页预览，松手提交或回弹结束后立即清除（保持被覆盖层 `pointer-events: none` 与 `inert` 不变）。
+2. 前端 `src/shared/api/api.ts` 按 `OpenHarmony|HarmonyOS|ArkWeb` 识别 `isHarmony` / `platform = "harmony"`，手持设备共用移动端触屏界面，且首启协议页隐藏退出按钮（与 iOS 一致）；`src/shared/lib/back.ts` 统一订阅 Android 的 `hg:android-back`／Tauri `app|back-button` 与 HarmonyOS 的 `hg:ohos-back`，同时移动壳所有非 `feed` 子页与无源设置页经 `useEdgeSwipeBack` 支持左缘右滑跟手返回；启用时该层带 `data-edge-back-active`，页内 `useTabSwipe` 在其左缘 36px 热区内起手时让出手势，避免返回与切换分类同时触发，且拖动锁定时临时为紧邻下层的 `.ios-layer-hidden` 节点附加 `data-edge-reveal` 露出上一页预览，松手提交或回弹结束后立即清除（保持被覆盖层 `pointer-events: none` 与 `inert` 不变）。
 3. 主线 `src-tauri/Cargo.toml` 与 `Cargo.lock` 保持官方 crates.io Tauri 2 稳定依赖；仅在 [`.github/workflows/release.yml`](../../.github/workflows/release.yml) 的 `harmonyos` job 中由 [`scripts/patch-ohos-cargo.mjs`](../../scripts/patch-ohos-cargo.mjs) 临时切换 OpenHarmony Tauri 分支、剥离桌面更新器并锁定 `ohos-*` 绑定 crate，构建未签名 `HGhubX_<ver>_ohos_arm64_unsigned.hap` 随标准版 Release 一并发布（由用户自签侧载安装）。
 
 ### 共享页面壳几何
 
 `src/styles/ios.css` 的 `.ios-page` 标题栏内容与滚动体共用一条宽度规则：窄屏全宽，
-宽屏以 `clamp(720px, 62vw, 960px)` 限宽居中；不支持 `clamp()` 时用 `960px` 作上限。
+宽屏以容器单位 `clamp(720px, 92cqi, 960px)` 限宽居中；不支持 `clamp()` 时用 `960px` 作上限。
 子页的 `.ios-subpage-header` 外层底色与分隔线铺满页面面板。导航、榜单切换、分类筛选及页内搜索框
 仍与正文列对齐；普通标题和滚动体维持原来的限宽与安全区内边距。
 移动壳合并 Android 原生 inset 与 iOS WebView 的 CSS 安全区；标题、内容和浮动底栏按左、右
-分别留出内边距，底栏在原生手势区之上，同级滚动页继续留出最后一项的可见距离。移动端底栏（`TabBar`）采用纯合成器沉浸光感液态玻璃胶囊（`16px` 增艳毛玻璃 + 顶/底镜面高光描边 + `transform/opacity` GPU 光斑 + 液态玻璃滑块，视频页 `14px`、拖动中降为 `10px`，Android 压住首页硬件视频时按 `#240` 关闭 `backdrop-filter` 保留光边与液态滑块，弱透明/高对比/减弱动效自动退回实体样式）；横向拖动或轻弹时，通过直写 `MainTabs` 可见页签容器的 `translate3d` 与底栏胶囊同步跟手滑动（两端带轻微橡皮筋阻尼，预览页签保持 `active={false}` 与 `inert` 不抢跑加载或播放），松手后以 280ms 缓动落位并清零 `transform`、恢复非活跃页 `hidden`，静止态不常驻合成层。
+分别留出内边距，底栏在原生手势区之上，同级滚动页继续留出最后一项的可见距离。移动端底栏（`TabBar`）采用纯合成器沉浸光感液态玻璃胶囊（常规 `--glass-blur` 为深色 `18px`／浅色 `20px` 增艳毛玻璃 + 顶/底镜面高光描边 + `transform/opacity` GPU 光斑 + 液态玻璃滑块，视频页 `14px`、拖动中降为 `10px`，Android 与 HarmonyOS `.plat-android`/`.plat-harmony` 基础模糊为 `8px` 且在压住首页硬件视频或拖动中按 `#240` 关闭 `backdrop-filter` 保留光边与液态滑块，弱透明/高对比/减弱动效自动退回实体样式）；横向拖动或轻弹时，通过直写 `MainTabs` 可见页签容器的 `translate3d` 与底栏胶囊同步跟手滑动（两端带轻微橡皮筋阻尼，预览页签保持 `active={false}` 与 `inert` 不抢跑加载或播放），松手后以 280ms 缓动落位并清零 `transform`、恢复非活跃页 `.ios-tab-pane-hidden`（`visibility: hidden; content-visibility: hidden; contain: strict`），静止态不常驻合成层。
 挂到移动壳外的模态框与半屏面板直接读取同一套原生变量和 `env()`，低高度横屏缩小外边距，
 内容过长时在安全区内滚动。老 WebView 用原生变量回退，无需新增布局依赖。
-`App.tsx` 的 `LayerBox` 对被压栈覆盖的 `MainTabs` 与非顶层栈页统一从合成器隐藏（常规用 `hidden pointer-events-none`，
-仅在容器内存在活跃 `document.pictureInPictureElement` 时退回 `visibility: hidden`），为每层栈页分配递增
+`App.tsx` 的 `LayerBox` 对被压栈覆盖的 `MainTabs` 与非顶层栈页统一使用 `.ios-layer-hidden`（`visibility: hidden; content-visibility: hidden; contain: strict; pointer-events: none; z-index: 0`，仅在容器内存在活跃 `document.pictureInPictureElement` 时退回保留绘制的 `visibility: hidden`），为每层栈页分配递增
 `zIndex: 30 + i` 与 `isolate`，同时记录并同步恢复返回时的滚动位置，入场动画结束（`onAnimationEnd` 或 480ms 兜底）后
-立即移除 `a-page-in`/`win-page-in` 与过渡阴影，且 Android 进入 `feed` 栈页直接跳过变换/透明度入场动画；
+立即移除 `a-page-in`/`win-page-in` 与左侧过渡边线（`borderLeft`），且 Android 进入 `feed` 栈页直接跳过变换/透明度入场动画；
 `store.tsx` 将页面栈上限控制在 8 层，`.ios-poster-art` 使用 `isolation: isolate` 替代逐卡片 `transform: translateZ(0)`，
 防止 Android WebView 在跳转播放后因合成层、动画节点与瓦片预算溢出出现错层遮盖与闪烁（#240）。
 
@@ -257,7 +262,9 @@ loopback、Windows 的自定义标题栏与注册表代理判断、Android 的 W
 ```sh
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 pnpm build
+node scripts/test-duo-layout.mjs
 node scripts/test-ios-native-media.mjs
+node scripts/test-mobile-orientation.mjs
 ```
 
 单元测试覆盖 macOS 红绿灯居中、Apple 代理匹配、Linux 响应头/HEAD、iOS 请求校验和媒体

@@ -3,12 +3,12 @@ import {
   api, isMobile,
   type InstalledSourceSummary, type SourceStateSnapshot, type SubscriptionPreview, type SubscriptionSiteInput,
 } from "../../shared/api/api";
-import { formatSourceImportError } from "../../shared/api/errorFormat";
+import { formatApiErrorReason, formatSourceImportError } from "../../shared/api/errorFormat";
 import { useStore } from "../../shared/model/store";
 import { Button, Input, Surface, TextArea } from "../../shared/ui/ios/controls";
 import { Modal, Sheet } from "../../shared/ui/ui";
 import { IBack, ICheck, IClose, ILink, IPin, IRefresh, IScan } from "../../shared/ui/icons";
-import { getLocale, tr } from "../../shared/i18n";
+import { tr, useLocale } from "../../shared/i18n";
 import { copyText, pasteText } from "../../shared/lib/clipboard";
 import { buildDemoOfflinePackageJson, isDemoOfflineSource } from "../../shared/lib/demoSource";
 import { STORAGE_KEYS } from "../../shared/storage/storage";
@@ -35,6 +35,7 @@ type OrganizationView =
 const SOURCE_ACTION = "min-h-11 text-[13px] font-medium";
 
 export default function SourceManager({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const locale = useLocale();
   const { toast } = useStore();
   const [state, setState] = useState<SourceStateSnapshot | null>(null);
   const [draft, setDraft] = useState("");
@@ -139,8 +140,9 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
     });
   };
 
-  const doImport = async () => {
-    const raw = draft.trim();
+  const doImport = async (inputOverride?: string) => {
+    const fromOverride = typeof inputOverride === "string";
+    const raw = (fromOverride ? inputOverride : draft).trim();
     if (!raw || busy || sourceActionsBusy) return;
     setBusy(true);
     setError("");
@@ -150,7 +152,7 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
         setSubscription(res.preview);
         return;
       }
-      setDraft("");
+      if (!fromOverride) setDraft("");
       await load();
       notifySourceChanged();
       toast(tr("已导入 {0} v{1}", res.summary.name, res.summary.version), "ok");
@@ -235,14 +237,21 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
   };
 
   const onFilePick = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || busy || sourceActionsBusy) return;
+    let raw = "";
     try {
-      setDraft((await file.text()).trim());
+      raw = (await file.text()).trim();
     } catch {
       setError(tr("读取文件失败"));
+      return;
     } finally {
       if (fileRef.current) fileRef.current.value = "";
     }
+    if (!raw) {
+      setError(tr("视频源文件为空"));
+      return;
+    }
+    await doImport(raw);
   };
 
   const activate = async (id: string | null, name?: string) => {
@@ -464,7 +473,7 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                 <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                   {isMobile && <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => setScanOpen(true)} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}><IScan size={14} /> {tr("扫码")}</Button>}
                   <Button variant="secondary" onClick={pasteClipboard} className={SOURCE_ACTION}>{tr("粘贴")}</Button>
-                  <Button variant="secondary" onClick={() => fileRef.current?.click()} className={SOURCE_ACTION}>{tr("文件")}</Button>
+                  <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => fileRef.current?.click()} className={SOURCE_ACTION}>{tr("文件")}</Button>
                   <input ref={fileRef} type="file" accept=".json,.hgsrc,.txt" className="hidden" onChange={(e) => void onFilePick(e.target.files?.[0])} />
                 </div>
               </div>
@@ -701,14 +710,22 @@ export default function SourceManager({ open, onClose }: { open: boolean; onClos
                 {checks.checkingIds.has(src.id) ? (
                   <div className="text-[13px] text-mut" role="status">{tr("检测中…")}</div>
                 ) : result && (
-                  <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[13px] px-2 py-1 rounded bg-s3" role="status">
-                    <span className={result.result === "passed" ? "text-mint" : "text-danger"}>
-                      {result.result === "passed" ? tr("测试通过 · {0}ms · {1} 条", result.ms, result.itemCount)
-                        : result.result === "unreachable" ? tr("本次未连通") : tr("本次检测未通过")}
-                    </span>
-                    <time className="text-mut" dateTime={new Date(result.checkedAt).toISOString()}>
-                      {new Date(result.checkedAt).toLocaleString(getLocale())}
-                    </time>
+                  <div className="space-y-0.5 text-[13px] px-2 py-1 rounded bg-s3" role="status">
+                    <div className="flex flex-wrap gap-x-2 gap-y-0.5">
+                      <span className={result.result === "passed" ? "text-mint" : "text-danger"}>
+                        {result.result === "passed" ? tr("测试通过 · {0}ms · {1} 条", result.ms, result.itemCount)
+                          : result.result === "unreachable" ? tr("本次未连通") : tr("本次检测未通过")}
+                      </span>
+                      <time className="text-mut" dateTime={new Date(result.checkedAt).toISOString()}>
+                        {new Date(result.checkedAt).toLocaleString(locale)}
+                      </time>
+                    </div>
+                    {(() => {
+                      const reasonText = result.result !== "passed"
+                        ? ((result.reasonCode ? formatApiErrorReason(result.reasonCode) : null) ?? result.reason)
+                        : undefined;
+                      return reasonText ? <div className="text-[12px] text-mut break-words">{reasonText}</div> : null;
+                    })()}
                   </div>
                 )}
 

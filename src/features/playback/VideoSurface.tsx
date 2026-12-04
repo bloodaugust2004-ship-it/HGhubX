@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useImperativeHandle, useRef, forwardRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
 import Hls from "hls.js";
-import { isLinuxWebKit, isMobile, platform } from "../../shared/api/api";
+import { isLinuxWebKit, isMobile, isPictureEnhanceSupported, platform } from "../../shared/api/api";
 import { PageCoveredContext } from "../../shared/model/pageVisibility";
 import { connectNativeMedia, playbackSource } from "./mediaTransport";
 import { hlsErrorMessage, mediaErrorMessage } from "./mediaErrors";
@@ -40,6 +40,7 @@ export type VideoHandle = {
 
 type Props = {
   src: string;
+  preferDirect?: boolean;
   poster?: string;
   autoPlay?: boolean;
   active?: boolean;
@@ -77,7 +78,7 @@ type Props = {
 
 /** 只负责「播」：hls.js + video 元素，控制条由外层渲染。 */
 const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
-  { src, poster, autoPlay = true, active = true, fadeIn = true, videoElementRef, measurementKey = src, diagnosticContext = {}, muted = false, loop = false, fit = "contain", volume = 1, rate = 1, ambientGlow = false, pictureEnhancement, balanceVolume = false, skipTiming,
+  { src, preferDirect: preferDirectProp, poster, autoPlay = true, active = true, fadeIn = true, videoElementRef, measurementKey = src, diagnosticContext = {}, muted = false, loop = false, fit = "contain", volume = 1, rate = 1, ambientGlow = false, pictureEnhancement, balanceVolume = false, skipTiming,
     onTime, onDuration, onSize, onPlay, onPlaying, onPause, onWaiting, onSeeked, onEnded, onError, onClearError, onClick, className = "" },
   ref,
 ) {
@@ -109,6 +110,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
   suspendedRef.current = suspended;
 
   const store = useStore();
+  const preferDirect = preferDirectProp ?? Boolean(store?.capabilities?.playback.mp4 && !store?.capabilities?.playback.hls);
   const skipPrefsRef = useRef<{ intro: number; outro: number; mode?: "intro" | "both" }>({ intro: 0, outro: 0, mode: skipTiming });
   skipPrefsRef.current = { intro: store?.skipIntroSecs ?? 0, outro: store?.skipOutroSecs ?? 0, mode: skipTiming };
   const querySuperResolution = superResolutionRequested();
@@ -119,7 +121,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     enhancementSession.current = { key: measurementKey, enabled: enhanceEnabled, bypass: false };
   }
   // WebKitGTK's hardware-decoded surfaces are unsafe to sample on affected drivers.
-  const showEnhancement = enhanceEnabled && !querySuperResolution && !isLinuxWebKit;
+  const showEnhancement = enhanceEnabled && !querySuperResolution && isPictureEnhanceSupported();
   const [PictureEnhancementCanvas, setPictureEnhancementCanvas] = useState<PictureEnhancementComponent | null>(null);
   useEffect(() => {
     if (!active || !showEnhancement || PictureEnhancementCanvas) return;
@@ -250,7 +252,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     video.addEventListener("resize", onVideoResize);
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null; }
 
-    const source = playbackSource(src, Hls.isSupported());
+    const source = playbackSource(src, Hls.isSupported(), preferDirect);
     let disconnectNative: (() => void) | undefined;
     trace("source.load", { engine: source.engine, auto_play: autoPlay, resource: mediaResource(src), host: mediaHost(src) });
 
@@ -345,7 +347,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src, proxyRecovery.revision, suspended]);
+  }, [src, preferDirect, proxyRecovery.revision, suspended]);
 
   useLayoutEffect(() => { recoveryRef.current?.activityChanged(); }, [activity.active]);
 
@@ -418,7 +420,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     : null;
 
   return (
-    <div ref={hostRef} className="relative isolate h-full w-full">
+    <div ref={hostRef} className="relative isolate h-full w-full" style={{ position: "relative", isolation: "isolate", width: "100%", height: "100%", zIndex: 0 }}>
       {showAmbientGlow && active && <AmbientGlow videoRef={videoRef} active={active} />}
       {PictureEnhancementCanvas && showEnhancement && active && !suspended && (
         <PictureEnhancementCanvas key={measurementKey} videoRef={videoRef} fit={fit} strength={enhanceStrength}
@@ -437,12 +439,13 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
         }}
         poster={poster}
         playsInline
+        crossOrigin={isLinuxWebKit ? undefined : "anonymous"}
         preload={active ? "auto" : "metadata"}
         muted={muted}
         loop={loop}
         onClick={onClick}
         className={`relative z-[1] w-full h-full ${showAmbientGlow ? "bg-transparent" : "bg-black"} ${fit === "cover" ? "object-cover" : "object-contain"} ${className}`}
-        style={fadeIn ? { opacity: ready ? 1 : 0, transition: "opacity .35s" } : undefined}
+        style={{ zIndex: 1, ...(fadeIn ? { opacity: ready ? 1 : 0, transition: "opacity .35s" } : undefined) }}
         onLoadedData={(e) => {
           const v = e.target as HTMLVideoElement;
           setReady(true);
